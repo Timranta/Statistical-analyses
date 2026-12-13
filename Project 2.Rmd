@@ -1,0 +1,547 @@
+---
+title: "Assignment 2"
+author: "Timo Rantama"
+date: "2025-11-06"
+output:
+  pdf_document:
+    latex_engine: xelatex
+    keep_tex: true
+
+---
+
+```{r setup, include=FALSE}
+library(tidyverse)
+library(readr)
+library(dplyr)
+
+```
+
+Ok let's start by once again loading the Diamonds-dataset. That is our choice for the first exercise. 
+
+```{r}
+# Avaa csv-tiedosto data frameksi
+dfD <- read.csv("diamonds.csv", header = TRUE, sep = ",", stringsAsFactors = FALSE)
+
+# Tarkista että data latautui oikein
+head(dfD)
+str(dfD)
+
+```
+
+Then we should check the variables for possible outliers.
+
+```{r}
+# Hajontamatriisi
+pairs(dfD[, c("carat", "price", "depth", "table")],
+      main = "Scatter plot matrix: dfD",
+      pch = 19, col = rgb(0, 0, 0, 0.2))
+
+# Korrelaatiot taulukkomuodossa
+round(cor(dfD[, c("carat", "price", "depth", "table")]), 2)
+
+
+```
+I think that there seems to be some outliers.
+
+```{r}
+# Perus boxplot kaikille neljälle muuttujalle
+par(mfrow = c(2,2))
+for (var in c("carat", "price", "depth", "table")) {
+  boxplot(dfD[[var]], main = paste("Boxplot:", var),
+          col = "lightblue", pch = 19)
+}
+par(mfrow = c(1,1))  # palautetaan asettelu
+
+```
+```{r}
+scaled <- scale(dfD[, c("carat", "price", "depth", "table")])
+apply(abs(scaled), 2, function(x) sum(x > 3))
+which(abs(scaled[, "price"]) > 3)
+
+```
+```{r}
+center <- colMeans(scaled)
+covmat <- cov(scaled)
+mahal <- mahalanobis(scaled, center, covmat)
+
+# Plotataan Mahalanobis-etäisyydet
+plot(mahal, main = "Mahalanobis distances (dfD)", pch = 19)
+abline(h = qchisq(0.975, df = 4), col = "red", lty = 2)
+
+```
+
+
+
+A lot of outliers :). I think that we are not going to do anything for them in this exercise, but we just keep in mind that there are exceptions. The mahalanobis-distances show that everything above the redline is an outlier. I think that diamonds are in general not normally distributed and every one of those are unique. 
+
+
+
+Ok, perfect. Let's begin by checking the multicollinearity measures so that we don't run into problems. Obviously we only want to include the continuous variables in the PCA, so the others are not included.
+
+
+
+```{r}
+cor(diamonds[, c("carat", "price", "x", "y", "z", "depth", "table")])
+
+```
+Some of these variables correlate very strongly with each other. For example, carat (the size) has quite high correlations with the xyz-measures. On the other hand, depth doesn't seem to correlate with anything and the same story for table. Price has obviously also strong correlations with the variables that have to do with size. Next let's do the scaling recommended by the book chapter. This way we don't run into problems when the different variables have different scales and some variables get overemphasized when they include big numbers.
+
+```{r}
+vars <- diamonds[, c("price", "carat", "depth", "table", "x", "y", "z")]
+pca <- prcomp(vars, center = TRUE, scale. = TRUE)
+summary(pca)
+
+plot(pca, type = "l")
+eigenvalues <- pca$sdev^2
+eigenvalues
+
+```
+Ok, it seems that 2 principal components are enough, as there are 2 that have eigenvalues of over 1.0. The plot shows that 4 would be good, but I think it is too much. After the two first PC's the proportion of variance really goes down, and the rest of the bunch only explain a very marginal amount of the variance. Let's look a little bit closer into the components, which variables they consist of.
+
+
+
+```{r}
+pca$rotation
+
+```
+
+Hmm I think that there are too many variables here. XYZ are mostly redundant as carat has the same information and they all correlated very heavily with each other. Maybe I should exclude those altogether. Let's try that. Carat and price measure the size and price, while depth and table measure the shape and cut.
+
+```{r}
+library(ggplot2)
+data(diamonds)
+
+# Valitaan muuttujat
+vars <- diamonds[, c("carat", "price", "depth", "table")]
+
+# Skaalataan (tärkeää!)
+pca <- prcomp(vars, center = TRUE, scale. = TRUE)
+
+# Tulosten yhteenveto
+summary(pca)
+
+```
+```{r}
+round(pca$rotation, 3)
+
+```
+
+
+Ok good, I think we interpret this the same way as we do EFA-results. I think that the first component is a mix between the size and the price and the second component is a little bit unclear. I think it represents depth and table, in other words the shape. I think it makes sense in a way, even if the negative loading raises eyebrows at first. We'll see also the log-transformed version if it is similar with what we see above.
+
+```{r}
+dfD$log_price <- log(dfD$price)
+dfD$log_carat <- log(dfD$carat)
+
+pca <- prcomp(scale(dfD[, c("log_carat", "log_price", "depth", "table")]),
+              center = TRUE, scale. = TRUE)
+summary(pca)
+round(pca$rotation, 3)
+```
+Yes, I think very similar, only a bit more accurate I think. PC1 and PC2 explain 82 % of the variance which is really good. PC3 also brings something more to the table, but I think the structure is a little bit hazy. Let's visualize this.
+
+
+```{r}
+library(factoextra)
+set.seed(123)
+
+# Otetaan esim. 2000 pistettä satunnaisesti
+sub <- sample(nrow(pca$x), 2000)
+
+fviz_pca_biplot(
+  pca,
+  select.ind = list(name = rownames(pca$x)[sub]),
+  geom = "point", alpha.ind = 0.3,
+  repel = TRUE,
+  col.ind = "grey40",
+  col.var = "firebrick"
+)
+
+
+```
+
+Ok here we can see the components in the xy-axis. Looks as it should. We only took 2000 observations so that it wouldn't take us forever to create this. Anyways, let's finish this. 
+```{r}
+head(pca$x)
+
+
+```
+
+
+Now on to the next exercise, which features the Coffee Quality dataset. Let's open it. 
+
+```{r}
+dfC <- read_csv("df_arabica_clean.csv")
+glimpse(dfC)
+
+# remove the unnecessary variable:
+dfC <- dfC %>% select(-"...1")
+View(dfC)
+```
+
+Ok, perfect. Let's begin by once again taking only the continuous or interval-level variables that have to do with the sensory evaluations. We will look for outliers once again.
+
+
+```{r}
+sensory_vars <- c(
+  "Aroma", "Flavor", "Aftertaste", "Acidity", "Body", "Balance",
+  "Uniformity", "Clean Cup", "Sweetness", "Overall", "Total Cup Points"
+)
+
+df_sensory <- dfC[, sensory_vars]
+
+summary(df_sensory)
+colSums(is.na(df_sensory))
+apply(df_sensory, 2, sd)
+
+```
+
+Some different scales (like Total Cup Points), so scaling would be appropriate. Also nonexistent deviations with the variables that contain 0. We should remove them from the PCA. 
+
+```{r}
+round(cor(df_sensory), 2)
+
+
+```
+I think that we need all but clean cup and sweetness, maybe not uniformity. Let's look at the boxplots for outliers.
+
+```{r}
+par(mfrow = c(3,4))
+for (v in colnames(df_sensory)) {
+  hist(df_sensory[[v]], main = v, col = "tan", breaks = 10)
+}
+par(mfrow = c(1,1))
+par(mfrow = c(3,4))
+for (v in colnames(df_sensory)) {
+  boxplot(df_sensory[[v]], main = v, col = "lightblue")
+}
+par(mfrow = c(1,1))
+
+```
+
+I think that there's no dramatic outliers, except maybe in uniformity (I don't really even know or understand what that variable represents).I think all the relevant variables are quite somewhat normally distributed. 
+
+Next we should definitely exclude the sweetness and clean cup-variables, and probably uniformity as well as it doesn't seem to have anything to do with the others. Let's also not include "Total cup points", as it is very similar with the "Overall" -variable and hence there would be unnecessary noise in the estimation. 
+
+```{r}
+pca_vars <- c(
+  "Aroma", "Flavor", "Aftertaste", "Acidity",
+  "Body", "Balance", "Overall"   # 
+)
+# Valitaan lopulliset PCA-muuttujat
+pca_vars <- c("Aroma", "Flavor", "Aftertaste", "Acidity", "Body", "Balance", "Overall")
+
+df_pca <- na.omit(dfC[, pca_vars])
+
+# Poistetaan mahdolliset vakioarvot vielä varmuuden vuoksi
+df_pca <- df_pca[, apply(df_pca, 2, sd) > 0]
+
+# Tarkistetaan korrelaatiot (varmistetaan että kaikki toimii nyt)
+round(cor(df_pca), 2)
+
+```
+
+Ok, looks good, now let's scale these just in case and do the PCA.
+
+```{r}
+# --- 1) Valitaan vain sensoriset muuttujat ---
+pca_vars <- c("Aroma", "Flavor", "Aftertaste", "Acidity", "Body", "Balance", "Overall")
+
+df_pca <- na.omit(dfC[, pca_vars])
+df_pca <- df_pca[, apply(df_pca, 2, sd) > 0]  # poista vakioarvot
+
+# --- 2) PCA ---
+pca_coffee <- prcomp(df_pca, center = TRUE, scale. = TRUE)
+
+# --- 3) Yhteenveto ja lataukset ---
+cat("\n=== PCA Summary ===\n")
+print(summary(pca_coffee))
+
+cat("\n=== Loadings (rotations) ===\n")
+print(round(pca_coffee$rotation, 3))
+
+# --- 4) Eigenarvot ---
+eigenvalues <- (pca_coffee$sdev)^2
+prop_var <- eigenvalues / sum(eigenvalues)
+cum_var <- cumsum(prop_var)
+eigen_table <- data.frame(
+  Component = paste0("PC", 1:length(eigenvalues)),
+  Eigenvalue = round(eigenvalues, 3),
+  Proportion = round(prop_var, 3),
+  Cumulative = round(cum_var, 3)
+)
+cat("\n=== Eigenvalues ===\n")
+print(eigen_table)
+```
+Basically these values say that there's only one relevant component. It explains 83 % of the variance, while the next component only 5% and it only diminishes from there. It is also the only one with an eigenvalue of over 1.0 (5.817). All sensory attributes (Aroma, Flavor, Aftertaste, Acidity, Body, Balance, and Overall) load strongly and in the same direction on PC1, indicating that they describe a single underlying dimension of perceived coffee quality.
+
+The remaining components each account for less than 6% of variance and do not form interpretable patterns.
+
+I think that this component could be called "Overall sensory quality", if we want to name it. Let's now visualize it. 
+
+```{r}
+library(factoextra)
+
+fviz_eig(pca_coffee, addlabels = TRUE, barfill = "sienna") +
+  ggtitle("Scree plot – Coffee Sensory PCA")
+
+```
+Here we have visualized the proportion of variance explained by the principal components. Very dramatic differences and it shows that there's basically only one component.
+
+
+```{r}
+fviz_pca_var(
+  pca_coffee,
+  col.var = "firebrick",
+  repel = TRUE,
+  title = "Variable loadings – Coffee Sensory Attributes"
+)
+
+```
+
+```{r}
+fviz_pca_ind(
+  pca_coffee,
+  geom = "point",
+  col.ind = "grey40",
+  alpha.ind = 0.5,
+  addEllipses = FALSE,
+  repel = FALSE,
+  title = "Coffee samples by PCA (PC1 vs PC2)"
+)
+
+```
+```{r}
+pc_scores <- as.data.frame(pca_coffee$x)
+
+plot(
+  pc_scores$PC1, pc_scores$PC2,
+  xlab = "PC1 (Overall quality)",
+  ylab = "PC2 (Acidity–Body contrast)",
+  main = "Coffee sensory PCA (lightweight plot)",
+  pch = 19, col = rgb(0.3, 0.3, 0.3, 0.5)
+)
+
+```
+A lot of visualizations. Don't really know what to say about these :). Basically the first component shows the sensory quality of the coffee while the second component highlights some different flavours in the acidity and body of the coffee. I think that because the variables in PC1 were actually negative, the best coffees are actually in the very left of the x-axis. If that is the correct interpretation, then I think there is one really good coffee and two VERY crappy ones :). 
+
+
+Ok, let's finish the assignment by looking at the fossil-data. 
+
+
+
+```{r}
+# Some R code for doing PCA with the fossils data
+
+## Read in the fossils data set:
+
+library(tidyverse)
+library(readr)
+
+fossils <- read_csv("fossils.csv")
+# View(fossils)
+
+fossils <- fossils %>% 
+  select(-Label) %>%
+  column_to_rownames(var = "Species")
+# View(fossils)
+```
+
+## Traditional PCA:
+
+```{r}
+fossPCA1 <- princomp(fossils, cor = TRUE)
+# eigenvalues and loadings:
+summary(fossPCA1, loadings = TRUE, cutoff = 0)
+# simple scree plot:
+screeplot(fossPCA1, type = "lines")
+# PC scores:
+fossPCA1$scores
+# PC biplot:
+biplot(fossPCA1)
+```
+
+## Some alternatives:
+
+```{r}
+library(FactoMineR)
+# cool graphs:
+fossPCA2 <- PCA(fossils, axes = c(1,2))
+# eigenvalues etc. (in the style of the French school of Data Analysis):
+summary(fossPCA2)
+```
+
+```{r}
+str(fossils)
+```
+
+```{r}
+str(fossils)
+summary(fossils)
+
+```
+
+```{r}
+# PCA hampaiden morfometriadatalle
+fossils_pca <- prcomp(fossils, center = TRUE, scale. = TRUE)
+
+summary(fossils_pca)
+round(fossils_pca$rotation, 3)
+```
+
+According to this, there should be only two relevant components. 
+
+```{r}
+library(factoextra)
+
+# Perus scatterplot PC1–PC2: hampaiden muodon vaihtelu
+fviz_pca_ind(
+  fossils_pca,
+  geom = "point",
+  repel = TRUE,
+  col.ind = "steelblue",
+  pointshape = 19,
+  title = "Fossil teeth PCA (D1–D8)"
+)
+
+```
+Ok let's recreate the classic "Andrew's curves".
+'
+```{r}
+# --- A. Luku ---
+library(ggplot2)
+
+fossils <- read.csv("fossils.csv", header = TRUE, row.names = 1, check.names = FALSE)
+
+# Valitse vain numeeriset D1..D8
+Dcols <- grep("^D[1-9]", colnames(fossils), value = TRUE)
+X <- as.matrix(fossils[, Dcols])
+X <- scale(X)  # skaalaus on suositeltava morfometriassa
+
+# --- B. (Valinnainen) Ryhmäluokat nimen perusteella ---
+rn <- rownames(fossils)
+group <- ifelse(grepl("Westafr|British|Austral", rn, ignore.case = TRUE), "Human",
+         ifelse(grepl("Gorilla", rn, ignore.case = TRUE), "Gorilla",
+         ifelse(grepl("Chimpan", rn, ignore.case = TRUE), "Chimpanzee",
+         ifelse(grepl("Orang", rn, ignore.case = TRUE), "Orangutan",
+                "Early hominid"))))
+group <- factor(group, levels = c("Human","Gorilla","Chimpanzee","Orangutan","Early hominid"))
+
+# --- C. Andrewsin käyrien laskenta ---
+# f_i(t) = x1/sqrt(2) + x2*sin(t) + x3*cos(t) + x4*sin(2t) + x5*cos(2t) + ...
+andrews_matrix <- function(t, p){
+  # p = muuttujien lukumäärä (sarakecount)
+  # Palauttaa p-pituisen vektorin [1/sqrt(2), sin(t), cos(t), sin(2t), cos(2t), ...]
+  basis <- numeric(p)
+  basis[1] <- 1/sqrt(2)
+  k <- 1
+  idx <- 2
+  while (idx <= p) {
+    basis[idx] <- sin(k * t); idx <- idx + 1
+    if (idx <= p) { basis[idx] <- cos(k * t); idx <- idx + 1 }
+    k <- k + 1
+  }
+  basis
+}
+
+tgrid <- seq(-pi, pi, length.out = 200)
+
+# Lasketaan arvot kaikille riveille ja t-arvoille
+calc_andrews <- function(xrow){             # xrow = 1xP vektori
+  # Muodostetaan design-matriisi B (200 x p), sitten B %*% xrow
+  p <- length(xrow)
+  B <- t(sapply(tgrid, andrews_matrix, p = p))  # 200 x p
+  as.vector(B %*% as.numeric(xrow))
+}
+
+Y <- t(apply(X, 1, calc_andrews))  # (n x 200), kukin rivi yksi havainto, sarakkeet t-pisteet
+
+# Pitkä formaatti ggplotille
+df_plot <- data.frame(
+  id = rep(rownames(X), each = length(tgrid)),
+  t  = rep(tgrid, times = nrow(X)),
+  y  = as.vector(t(Y)),
+  group = rep(group, each = length(tgrid))
+)
+
+# --- D. Kevyt visualisointi ---
+ggplot(df_plot, aes(x = t, y = y, group = id, color = group)) +
+  geom_line(alpha = 0.8, linewidth = 0.7) +
+  scale_color_brewer(palette = "Dark2") +
+  labs(
+    title = "Andrews' curves – fossil teeth (Andrews 1972)",
+    x = "t (−π … π)",
+    y = "Andrews curve value",
+    color = "Group"
+  ) +
+  theme_minimal()
+
+```
+
+Ok this makes sense, the same "species" are quite close to each other in terms of teeth size. I think that Andrews curves compress all these size-variables into one curve? This is what it does? I wonder what that one very different curve represents, a true outlier? An actual alien that is mistaken for an early hominid? Well just kidding, let's try Mustonen's ideas next.
+
+
+```{r}
+# VAIN tämä lisäys ennen prcompia:
+Dcols <- grep("^D[0-9]+$", colnames(fossils), value = TRUE)
+fossils_num <- fossils[, Dcols, drop = FALSE]
+fossils_num[] <- lapply(fossils_num, function(z) as.numeric(as.character(z)))
+
+# PCA datalle (käytä numeerista versiota)
+fossils_pca <- prcomp(fossils_num, scale. = TRUE)
+
+# Hae pisteet
+scores <- as.data.frame(fossils_pca$x[, 1:3])
+scores$Group <- group
+
+library(ggplot2)
+ggplot(scores, aes(x = PC1, y = PC2, color = Group, size = PC3)) +
+  geom_point(alpha = 0.8) +
+  scale_color_brewer(palette = "Dark2") +
+  theme_minimal() +
+  labs(title = "Enhanced scatterplot (Mustonen 1992 style)",
+       x = "PC1", y = "PC2", size = "PC3")
+
+```
+Yes, I think that humans are closest to early hominids, as should in the two principal components. They both have higher values in PC2. The apes are somewhat different, as they score bigger values in the PC1.
+
+```{r}
+# Lämpökartta hampaiden mittojen jakaumasta
+library(pheatmap)
+
+pheatmap(
+  scale(fossils[, Dcols]),
+  cluster_rows = TRUE,
+  cluster_cols = TRUE,
+  color = colorRampPalette(c("steelblue", "white", "firebrick"))(100),
+  main = "Fossil teeth measurements – heatmap (Mustonen 1992)"
+)
+
+```
+
+Yes, we can see that the apes are similar to each other, also in this heatmap. While the humans and early hominids are more similar to each other, but there are some exceptions. 
+
+```{r}
+pairs(
+  scale(fossils[, Dcols]),
+  main = "Scatterplot matrix (Mustonen 1992)",
+  pch = 19, col = rgb(0.3, 0.3, 0.3, 0.5)
+)
+
+```
+And let's finish with the classic, Chernoff's faces.
+
+
+```{r}
+library(aplpack)
+
+faces(
+  fossils[, Dcols],
+  labels = rownames(fossils),
+  main = "Chernoff faces for fossil data (Mustonen 1992 / Chernoff 1973)"
+)
+
+```
+The species that are close to each other have similar faces, as we can see with the gorillas, orangutans and chimpanzees and the humans. Makes sense. "Proc.Afr" is very different than anything else, I wonder if that is the alien that we saw in the curves?
+
+
