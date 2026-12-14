@@ -1,0 +1,378 @@
+---
+title: "Missing Data / Week 4"
+author: "Timo Rantama, University of Helsinki"
+date: "Spring 2025"
+output:
+  pdf_document:
+    toc: true
+  html_document:
+    toc: true
+    theme: united
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+# sometimes it is useful to load all packages at the beginning :-)
+pacman::p_load(tidyverse, mice, haven, sjlabelled)
+```
+
+# For week 4
+
+
+We start with simple examples from the FIMD book. After that, we will move on to the EVS/WVS data.
+
+# FIMD: airquality
+
+Let's recall the basics of our small data set. We have 153 observations and 6 variables. From `str()` we can see that one of the variables type is numeric and all others are integers. Variables Ozone (37 missing) and Solar.R (7 missing) have missing observations.
+
+```{r aq-basics}
+summary(airquality)
+str(airquality)
+dplyr::glimpse(airquality)
+```
+
+## Multiple imputation
+
+Next we will impute these variables by using `mice` package. A short and sweet explanation of multiple imputation can be found in chapter 1.4 of the FIMD book. This example below is from the FIMD book chapter 1.4.3. 
+
+First, again, please have a look at the documentation of the `mice()` function. This function will impute the missing data *m* times. You can first focus on the arguments: `data`, `seed` and `m`. Code below creates an output imp_aq. *Open the output and view the content.*
+
+```{r aq-mi1}
+imp_aq <- mice(airquality, seed = 1, m = 20, print = FALSE)
+```
+
+Then have a look at the documentation of the `with()` function. This function will analyze completed data sets. Code below creates an output fit_aq. *Open the output and view the content.*
+
+```{r aq-mi2}
+fit_aq <- with(imp_aq, lm(Ozone ~ Wind + Temp + Solar.R))
+```
+
+Then have a look at the documentation of the ` pool()` function. This function will combine parameter estimates.
+```{r aq-mi3}
+summary(pool(fit_aq))  
+```
+
+The above steps 1-3 are illustrated in Figure 1.6 and Figure 5.1 of the FIMD book: 1) Impute, 2) Analyze, 3) Pool.
+
+Compare your results with the situation where the regression model is fitted to data with missingness.
+
+```{r aq-linmodel}
+# Linear regression model
+fit_cc <- lm(Ozone ~ Wind + Temp + Solar.R, data = airquality) 
+summary(fit_cc) # Note: (37 observations deleted due to missingness)
+```
+
+
+
+Timo's answer: The results and correlations are all-in-all quite similar, but I would figure that the one's received with mice-package and with MI-prodecures could be more accurate. I'm not sure about the p-values though, it seems that the regressions created with MI are non-significant, or maybe the table just doesn't show the stars? Anyhow, both results say that when wind decreases and temperature and solar radiation increase, ozone usually increases as well. 
+
+
+# EVS/WVS data
+
+Load your own data from last week. Recall, that you also have the code book you produced last week.
+
+```{r evs-load-data}
+load("C:/Users/ranta/Desktop/Opiskelujutut/Missing Data/week3data.RData")
+```
+
+Our plan is as follows: to experiment MI method for missing values. Recall from last week: 
+
+- We experimented different simple methods for missing values. I have chosen to explore the variable **v133: democracy: governments tax the rich and subsidize the poor (Q39A)** The scale for this variable is from 0 = 'it is against democracy [DO NOT READ OUT]' to 10 = 'an essential characteristic of democracy'. The missingness is marked with negative values in the data.
+**Discrete and continuous variables** are two types of quantitative variables: Discrete variables represent counts/categories and continuous variables represent measurable amounts. Variable v133 can be both. The underlying is an issue/phenomenon that is of continuous type, but the measurement scale of 0 to 10 used is of category type. It is of course important to take into account the type of variable when calculating key figures or fitting a model.
+
+- What kind of missingness codes were there? Recall from last week! We did some recoding.
+
+Timo's answer: There were negative variables that represented missingness, such as -1, -2, -4 and -10. We recoded the data so that we only had -10 and -4 left of those. 
+
+```{r evs-v133-tab}
+# original variable
+table(week3data$v133, useNA = "ifany")
+# recoded from week 2
+#table(week3data$v133_m, useNA = "ifany")
+# recoded from week 3
+table(week3data$v133_m2, useNA = "ifany")
+```
+
+At this stage we should be familiar with the data, i.e. we should have some idea of what is missing (or responding). This is something we have worked on in the past. Since we are not data collectors (and are not experts in the subject matter to a large extent), we rely on a slightly more technical implementation, i.e. what the exploratory analyses tell us in addition to the various experiments. This would be the point at which the person doing the imputation would have a discussion/consultation with those who can help with the nature of the missingness. 
+
+The following lines are more of an experimentation of the tool. My idea could be create a model, where the variable v133, which I would treat here as a continuous variable is my response ($Y$). The goal could be to fit a linear regression model after the data is multiply imputed. Let's start by fitting a linear model. The explanatory variables of the model (and the model in general) are only an example.
+
+
+```{r evs-summary-selectedVar}
+week3data %>% select(v133_m2, v225, age, v7, v8) %>% summary(.)
+```
+
+From basic descriptives we can see that the response variable v133_m2 has 296 missing values. Variable v225 (gender) is dichotomous (-2=no answer, -1=don't know), age is continuous (-2=no answer, -1=don't know), v7 (taking all things together how happy are you (Q2): -10=multiple answers Mail, -2=no answer, -1=don't know, 1=very happy, ..., 4=not at all happy) and v8 are categorical (describe your state of health these days (Q3): -10=multiple answers Mail, -2=no answer, -1=don't know, 1=very good, ..., 5=very poor). I code negative values in the explanatory variables as NA. Again, it would be good to think about the nature of the missingness before recoding...
+
+```{r evs-recode-v7-v8}
+# recode
+week4data <- week3data %>%
+  mutate(across(c(v225, age, v7, v8), ~replace(., . < 0, NA), .names = "{.col}_m")) %>% 
+  # Reverse variables v7 and v8
+  mutate(v7_m2 = 5-v7_m, v8_m2 = 6-v8_m)
+
+week4data %>% 
+  select(v133_m2, v225_m, age_m, v7_m2, v8_m2) %>% 
+  # we use (again) zap_missing()
+  #mutate(v133_m3 = zap_missing(v133_m2)) %>% 
+  #filter(v133_m3>0) %>% 
+  summary(.)
+```
+
+The starting point for modelling:
+
+```{r evs-starting-point}
+# Filter -4 & -10
+filtered_data <- week4data %>%
+  filter(!v133_m2 %in% c(-4, -10))
+
+# correlations  
+filtered_data %>% 
+  select(v133_m2, v225_m, age_m, v7_m2, v8_m2) %>% 
+  # keyword use; select yours!
+  cor(., use = "complete.obs") %>% round(., 3)
+
+# scatterplot matrix. GGally::ggpairs(.) doesn't work with NA values
+filtered_data %>% 
+  select(v133_m2, v225_m, age_m, v7_m2, v8_m2) %>% 
+  pairs(.)
+
+# Fit linear regression model:
+summary(lm(v133_m2 ~ as_factor(v225_m) + age_m + as_factor(v7_m2) + as_factor(v8_m2), data = filtered_data) )
+```
+
+Everything seems more or less discontinuous. Unsurprisingly, there is not much of a linear model emerging from this.   
+
+```{r evs-filter}
+# mice: again some error message about t.haven_labelled_spss() -> remove labels (sjlabelled)
+week4data <- week4data %>% remove_all_labels(.)
+str(week3data$v7)
+str(week4data$v7)
+
+# Note. E.g. now varible v7 is numeric and we have neg. codes
+summary(week4data$v7)
+table(week4data$v7, useNA = "ifany")
+
+# select data, recode data
+week4data_filtered <- week4data %>%
+  #filter(v133_m3 != -4 & v133_m3 != -10) %>% 
+  select(id_cocas, year, c_abrv, mode, v7_m2, v8_m2, v32:v37, v225, age, v133_m2) %>%
+  mutate(across(c(v7_m2, v8_m2, v32:v37, v225, age, v133_m2), ~replace(., . < 0, NA), .names = "{.col}_m")) %>%  #%>%   select(ends_with("_m") | ends_with("_m2"))
+   select(id_cocas, year, c_abrv, mode, v7_m2_m, v8_m2_m, v32_m:v37_m, v225_m, age_m, v133_m2_m)
+   
+summary(week4data_filtered)
+
+#options(scipen = 999) # to not to use scientific notation
+```
+
+Some patterns:
+```{r evs-patterns}
+# missing data pattern
+misstable <- week4data_filtered %>% md.pattern(., rotate.names=TRUE)
+
+p <- md.pairs(week4data_filtered)
+p # pairs: r=response, m=missing
+
+# proportion of usable case (FIMD book 4.1)
+p$mr/(p$mr+p$mm)
+```
+
+
+
+
+```{r evs-mi}
+# multiple imputations with mice package
+imputed_data <- mice(week4data_filtered, method='cart', m=5, seed=12345) 
+```
+
+
+```{r evs-mi-combine}
+# combine imputed datasets
+completed_data <- complete(imputed_data, action = "long", include = TRUE)
+```
+
+
+
+
+```{r}
+# to check some imputed obs
+completed_data %>% filter(id_cocas == 2017208010001)
+
+completed_data %>% filter(id_cocas == 2017208010082)
+```
+
+
+```{r evs-model-mi}
+# lin. model for different subsets
+m0 <- completed_data %>% filter(.imp==0) %>% lm(v133_m2_m ~ as_factor(v225_m) + age_m + as_factor(v7_m2_m) + as_factor(v8_m2_m), data = .) 
+summary(m0)
+m1 <- completed_data %>% filter(.imp==1) %>% lm(v133_m2_m ~ as_factor(v225_m) + age_m + as_factor(v7_m2_m) + as_factor(v8_m2_m), data = .) 
+summary(m1)
+# ...
+m5 <- completed_data %>% filter(.imp==5) %>% lm(v133_m2_m ~ as_factor(v225_m) + age_m + as_factor(v7_m2_m) + as_factor(v8_m2_m), data = .) 
+summary(m5)
+
+
+# Combine results
+fit <- with(imputed_data, lm(v133_m2_m ~ as_factor(v225_m) + age_m + as_factor(v7_m2_m) + as_factor(v8_m2_m)))
+pooled_results <- pool(fit)
+summary(pooled_results)
+```
+
+
+
+
+# Your turn
+## Weekly task
+
+Download logregdata(peng).sav data from Moodle. This should in principle be the data used in the Dong&Peng article.
+
+- Import the SPSS-format data into the R program.
+
+- What observations do you make regarding the size of the data?
+
+- What modifications are required to the data (these are described in the article)? Please implement the changes.
+
+- Return your R-code and your modified data to Moodle.
+
+**OPTIONAL TASK:** Use your own subset of EVS/VWS data and use MI method. In particular, consider measurement scales, possible different forms of missingness and be sure to make use of the documentation, both as a theory and as a tool.
+
+
+
+Timo's answer: Starting by loading the dataset into R and getting a glimpse of the data. It seems that there are a good amount of NA's in both BEHRISK and EMORISK-variables and some in DROPOUT. There are no negative values, so we don't really need to mutate anything to NA's. 
+
+
+```{r}
+logregdata <- read_sav("C:/Users/ranta/Desktop/Opiskelujutut/Missing Data/logregdata(peng).sav", user_na=TRUE)
+```
+
+
+```{r}
+summary(logregdata)
+```
+Timo's answer: Looking more to the data. It seems that some variables are dichotomic and some are numeric from 1 to 100. There are some categoric variables as well such as FAMTRUC and LIVARR. It seems that there are 517 rows (respondents) in this data set and it's relatively large. 
+```{r}
+library(psych)
+library(dplyr)
+library(knitr)
+library(tidyr)
+library(corrplot)
+# basic statistics:
+library(psych)
+describe(logregdata)
+str(logregdata)
+dplyr::glimpse(logregdata)
+
+```
+Timo's answer: With the help from AI, drawing some visualizations from the data set. Quoting this week's article, it would seem that there's a little bit of monotone missingness in tact, as some respondents have missing answers in all of these three questions. Most of the missingness however seems to be arbitrary and seldom, having only one missing item. 
+```{r}
+# Tarkastellaan puuttuvien arvojen määrää koko datasetistä
+colSums(is.na(logregdata))  # näyttää kunkin muuttujan puuttuvien arvojen määrän
+# Visualisoi puuttuva data
+library(Amelia)
+missmap(logregdata, main = "Puuttuva data")
+
+```
+Timo's answer: Next I wanted to draw some histograms in order to look into the normality (or nonnormality) of these content variables. It looks like only the Self esteem-variable is quite normally distributed, which is why we are shortly doing some modifications to the other two. 
+```{r}
+# Tarkastellaan muuttujan jakautumista
+# Asenna ja lataa ggplot2 ja tidyr (datan käsittelyyn)
+
+library(ggplot2)
+library(tidyr)
+logregdata %>%
+  select(BEHRISK, EMORISK, SELFEST) %>%
+  pivot_longer(cols = everything(), names_to = "Variable", values_to = "Value") %>%
+  ggplot(aes(x = Value, fill = Variable)) +
+  geom_histogram(binwidth = 1, color = "black", alpha = 0.6, position = "dodge") +
+  facet_wrap(~Variable, scales = "free_x") +  # Asetetaan jokaiselle muuttujalle oma histogrammi
+  labs(title = "Histogrammit BEHRISK, EMORISK ja SELFEST", x = "Arvo", y = "Lukumäärä") +
+  theme_minimal()
+
+```
+Timo's answer: Next, with the instructions from the article we will recode some of the variables into a dichotomous form and sometimes changing the order of the labels. We will battle the skewness of of BEHRISK with log transformation procedures and we standardize BEHRISK and SELFEST -variables for more efficient modeling. Then we fit the linear model with these variables. 
+```{r}
+# 1. Recode GENDER, DROPOUT, and FAMSTRUC into binary variables based on labels
+logregdata$GENDER <- ifelse(logregdata$GENDER == 2, 1, 0)  # Recode: 2 = FEMALE (1), 1 = MALE (0)
+logregdata$DROPOUT <- ifelse(logregdata$DROPOUT == 2, 1, 0)  # Recode: 2 = Yes (1), 1 = No (0)
+logregdata$FAMSTRUC <- ifelse(logregdata$FAMSTRUC == 3, 1, 0)  # Recode: 3 = Single Parent (1), 1, 2 = Intact or Step (0)
+
+# 2. Apply natural log transformation to BEHRISK (for skewness reduction)
+logregdata$LBEHRISK <- log(logregdata$BEHRISK)
+
+# 3. Standardize LBEHRISK and ESTEEM (Z-score standardization)
+# Standardoidaan ja tallennetaan vektoriin
+logregdata$LBEHRISK_standardized <- as.vector(scale(logregdata$LBEHRISK))
+logregdata$ESTEEM_standardized <- as.vector(scale(logregdata$SELFEST))
+
+
+# 4. Fit the linear regression model
+model <- lm(LBEHRISK_standardized ~ GENDER + DROPOUT + FAMSTRUC + ESTEEM_standardized, data = logregdata)
+
+# 5. Display the summary of the regression model
+summary(model)
+
+```
+```{r}
+colSums(is.na(logregdata[, c("GENDER", "DROPOUT", "FAMSTRUC", "LBEHRISK_standardized", "ESTEEM_standardized")]))
+```
+
+Timo's answer: It looks like everything went correctly. We have some significant regressions. They show that male respondents have higher risk of risky behavior and when the risky behavior increases, the chance of dropout from the school also increases. Further, the children of single parents attend more risky behavior and when your self-esteem increases, this behavioral risk decreases. Next I wanted to doublecheck if some of the variables we recoded are dichotomous like we wanted. I received help from AI. Everything looks correct. 
+
+```{r}
+# Tarkistetaan FAMSTRUC-muuttujan jakauma
+table(logregdata$FAMSTRUC)
+
+# Vaihtoehtoisesti voit käyttää myös prop.table, jos haluat tarkastella suhteellisia osia:
+prop.table(table(logregdata$FAMSTRUC))
+
+# Voit myös piirtää histogrammin tarkistaaksesi jakauman visuaalisesti
+library(ggplot2)
+ggplot(logregdata, aes(x = FAMSTRUC)) +
+  geom_bar() +
+  labs(title = "Family Structure Distribution", x = "Family Structure", y = "Count")
+
+```
+```{r}
+table(logregdata$GENDER)
+table(logregdata$ESTEEM_standardized)
+```
+Timo's answer: Lastly I wanted to do the multiple imputations with mice-package to this linear regression model. If I'm correct, this wasn't a task in this week's assignment but I wanted to do it anyway. Then I wanted to compare it with the regressions with the previous model (and with no MI). However, mice didn't seem to work correctly with standardized and log transformed data so I had to start from scratch, load the dataset and create the model with no standardizations. AI helped me with this. 
+
+```{r}
+# Lataa data
+logregdata2 <- read_sav("C:/Users/ranta/Desktop/Opiskelujutut/Missing Data/logregdata(peng).sav", user_na=TRUE)
+
+# Tee muutokset oikein tähän dataan:
+logregdata2$GENDER <- ifelse(logregdata2$GENDER == 2, 1, 0)
+logregdata2$DROPOUT <- ifelse(logregdata2$DROPOUT == 2, 1, 0)
+logregdata2$FAMSTRUC <- ifelse(logregdata2$FAMSTRUC == 3, 1, 0)
+
+# Muunna faktoriksi, jos käytetään luokkamuuttujina
+logregdata2$GENDER <- factor(logregdata2$GENDER)
+logregdata2$DROPOUT <- factor(logregdata2$DROPOUT)
+logregdata2$FAMSTRUC <- factor(logregdata2$FAMSTRUC)
+
+# Sitten tee imputointi ja malli
+imp_logregdata2 <- mice(logregdata2, seed = 1, m = 60, print = FALSE)
+fit_logregdata2 <- with(imp_logregdata2, lm(BEHRISK ~ GENDER + DROPOUT + FAMSTRUC + SELFEST))
+summary(pool(fit_logregdata2))
+
+```
+
+
+Timo's answer: Hopefully everything went soundly. The results look similar to the previous model with no multiple imputations, which is convincing. At least there's no NA anymore. I wanted to try these different ways of handling the missing data so I have more tricks and tools in my toolbox when I need them. 
+
+```{r}
+imputed1 <- complete(imp_logregdata2, 1)
+colSums(is.na(imputed1[, c("BEHRISK", "GENDER", "DROPOUT", "FAMSTRUC", "SELFEST")]))
+
+```
+
+
+
+
+
+
+
+
