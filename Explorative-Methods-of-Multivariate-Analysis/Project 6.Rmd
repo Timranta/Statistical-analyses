@@ -1,0 +1,612 @@
+---
+title: "Getting started with LCA and LPA"
+author: "Kimmo"
+date: "25.4.2024 (revised 2025)"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+```
+
+# Getting started with LCA and LPA / Kimmo
+
+*(conversation with CurreChat continued - NOTE: schematic examples only, edit to use with our data sets!)*
+
+(ref. slide number 14 of this week)
+
+**3. Model Estimation: Fit the model using suitable R packages. For LCA, poLCA and for LPA, mclust or tidyLPA are commonly used. Run the chosen statistical model on your dataset.**
+
+Make sure to have the required packages installed and loaded along with tidyverse:
+
+```{r}
+library(tidyverse)
+library(poLCA)     # install.packages("poLCA")
+library(mclust)    # install.packages("mclust")
+knitr::opts_chunk$set(echo = TRUE)
+
+# these packages will be automatically loaded:
+library(tidyverse)
+library(readr)
+library(dplyr)
+
+library(FactoMineR) # install.packages("FactoMineR")
+
+conflicted::conflict_prefer("recode", "dplyr")
+conflicted::conflict_prefer("select", "dplyr")
+conflicted::conflict_prefer("filter", "dplyr")
+
+```
+
+This time I decided to go straight for the exercises with our datasets. I chose the airline-dataset for this exercise, as it seemed to be quite efficient during the previous weeks' exerxises.
+
+
+# Airline Passenger Satisfaction (2015)
+
+<https://www.kaggle.com/datasets/teejmahal20/airline-passenger-satisfaction/>
+
+This dataset contains an airline passenger satisfaction survey.
+
+All the "Satisfaction level" variables have the same scale (0:Not
+Applicable;1-5).
+
+| Variable                          | Description                                                                |
+|---------------------------|----------------------------------------------------|
+| id                                | id number of the respondent (1-129880)                                     |
+| Gender                            | Gender of the passengers (Female, Male)                                    |
+| Customer Type                     | The customer type (Loyal customer, disloyal customer)                      |
+| Age                               | The actual age of the passengers                                           |
+| Type of Travel                    | Purpose of the flight of the passengers (Personal Travel, Business Travel) |
+| Class                             | Travel class in the plane of the passengers (Business, Eco, Eco Plus)      |
+| Flight Distance                   | The flight distance of this journey                                        |
+| Inflight wifi service             | Satisfaction level of the inflight wifi service (0:Not Applicable;1-5)     |
+| Departure/Arrival time convenient | Satisfaction level of Departure/Arrival time convenient                    |
+| Ease of Online booking            | Satisfaction level of online booking                                       |
+| Gate location                     | Satisfaction level of Gate location                                        |
+| Food and drink                    | Satisfaction level of Food and drink                                       |
+| Online boarding                   | Satisfaction level of online boarding                                      |
+| Seat comfort                      | Satisfaction level of Seat comfort                                         |
+| Inflight entertainment            | Satisfaction level of inflight entertainment                               |
+| On-board service                  | Satisfaction level of On-board service                                     |
+| Leg room service                  | Satisfaction level of Leg room service                                     |
+| Baggage handling                  | Satisfaction level of baggage handling                                     |
+| Check-in service                  | Satisfaction level of Check-in service                                     |
+| Inflight service                  | Satisfaction level of inflight service                                     |
+| Cleanliness                       | Satisfaction level of Cleanliness                                          |
+| Departure Delay in Minutes        | Minutes delayed when departure                                             |
+| Arrival Delay in Minutes          | Minutes delayed when Arrival                                               |
+| satisfaction                      | Airline satisfaction level(satisfied, neutral or dissatisfied)             |
+
+```{r}
+dfA <- read_csv("airline.csv")
+
+glimpse(dfA)
+View(dfA)
+
+dfA <- dfA %>%
+  mutate(across(where(is.character), as.factor))
+
+glimpse(dfA)
+
+# some initial ways of looking at the (numeric) data:
+summary(dfA)
+
+dfA %>%
+  select(where(is.numeric)) %>%
+  select(-id) %>%
+  pivot_longer(cols = everything()) %>%
+  ggplot(aes(value)) + facet_wrap("name", scales = "free") +
+  #geom_histogram()
+  geom_bar()
+
+```
+Ok let's start with LCA by picking the relevant categorical variables. We will also turn some continuous ones into ordinal form (don't mean to say that over 50 is old, it's not! :D)
+
+
+```{r}
+library(tidyverse)
+library(poLCA)
+
+# käytetään datasettiä dfA
+air <- dfA
+
+# 2A: Luokitellaan ikä
+air <- air %>% 
+  mutate(
+    Age_cat = case_when(
+      Age < 30 ~ "young",
+      Age >= 30 & Age < 50 ~ "middle",
+      Age >= 50 ~ "old"
+    )
+  )
+
+# 2B: Luokitellaan lentomatka
+air <- air %>% 
+  mutate(
+    Dist_cat = case_when(
+      `Flight Distance` < 1000 ~ "short",
+      `Flight Distance` >= 1000 & `Flight Distance` < 3000 ~ "medium",
+      TRUE ~ "long"
+    )
+  )
+
+# 2C: Tehdään LCA-datasetti
+air_lca <- air %>% 
+  select(
+    Gender,
+    `Customer Type`,
+    `Type of Travel`,
+    Class,
+    Age_cat,
+    Dist_cat,
+    satisfaction
+  ) %>%
+  mutate(across(everything(), as.factor))
+
+```
+
+Good, let's check missingness.
+
+
+```{r}
+colSums(is.na(air_lca))
+
+
+```
+There's nothing missing, good. Next we'll reduce the sample so that we won't burn our laptop. We'll take a random sample:
+
+```{r}
+set.seed(123)
+sample_lca <- air_lca %>% sample_n(10000)
+
+```
+
+
+Then we'll create the formula.
+
+
+```{r}
+f <- cbind(
+  Gender,
+  `Customer Type`,
+  `Type of Travel`,
+  Class,
+  Age_cat,
+  Dist_cat,
+  satisfaction
+) ~ 1
+
+```
+
+Then we'll estimate the best number of classes. Let's also add 5 random starts so we get more robust results. 
+
+
+```{r}
+lca2 <- poLCA(f, data = sample_lca, nclass = 2, maxiter = 3000, nrep = 5)
+lca3 <- poLCA(f, data = sample_lca, nclass = 3, maxiter = 3000, nrep = 5)
+lca4 <- poLCA(f, data = sample_lca, nclass = 4, maxiter = 3000, nrep = 5)
+lca5 <- poLCA(f, data = sample_lca, nclass = 5, maxiter = 3000, nrep = 5)
+
+```
+Too hard to go through all the probabilities with all the classes. Let's check the indices to see what amount of classes seems to be the best option for us.
+
+
+```{r}
+data.frame(
+  Classes = 2:5,
+  BIC = c(lca2$bic, lca3$bic, lca4$bic, lca5$bic),
+  AIC = c(lca2$aic, lca3$aic, lca4$aic, lca5$aic)
+)
+
+```
+
+Let's also add entropy, so we can be more sure.
+
+```{r}
+lca_entropy <- function(model) {
+  post <- model$posterior
+  N <- nrow(post)
+  K <- ncol(post)
+  entropy <- 1 - ( -sum(post * log(post)) / (N * log(K)) )
+  return(entropy)
+}
+
+```
+
+```{r}
+entropy2 <- lca_entropy(lca2)
+entropy3 <- lca_entropy(lca3)
+entropy4 <- lca_entropy(lca4)
+entropy5 <- lca_entropy(lca5)
+
+data.frame(
+  Classes = 2:5,
+  BIC = c(lca2$bic, lca3$bic, lca4$bic, lca5$bic),
+  AIC = c(lca2$aic, lca3$aic, lca4$aic, lca5$aic),
+  Entropy = c(entropy2, entropy3, entropy4, entropy5)
+)
+
+```
+
+```{r}
+head(lca4$posterior)
+head(lca5$posterior)
+
+```
+I think there are some problems with 4 or 5 classes. Anyhow, it seems that 3 classes could be the best option for us, as with 4 or 5 classes the analysis and the model seems to "break" as we don't get any entropy, even though the AIC and BIC descend steadily with them. Entropy of 0.92 of the 3 classes is quite high and we can be happy with that.
+
+
+```{r}
+lca3
+lca3$P
+
+```
+
+```{r}
+plot(lca3)
+
+```
+Not the best visualization, let's try something else. Maybe facet-diagram would work. 
+
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(purrr)
+
+# Muutetaan lca3$probs tidy-muotoon
+probs_tbl <- imap_dfr(
+  lca3$probs,
+  ~{
+    mat <- as.data.frame(.x)
+    mat$Category <- rownames(mat)
+    mat %>%
+      pivot_longer(!Category, names_to = "Class", values_to = "Prob") %>%
+      mutate(Variable = .y)
+  }
+) %>%
+  mutate(
+    Class = as.factor(Class),
+    Prob = round(Prob, 3)
+  )
+
+# Piirretään facet plot
+ggplot(probs_tbl, aes(x = Category, y = Prob, fill = Class)) +
+  geom_col(position = "dodge") +
+  facet_wrap(~ Variable, scales = "free_x") +
+  labs(
+    title = "LCA Conditional Response Probabilities by Class",
+    x = "Response Category",
+    y = "Probability",
+    fill = "Latent Class"
+  ) +
+  theme_bw() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+
+```
+Quite hard to analyze these :D Let's try the heatmap.
+
+
+```{r}
+ggplot(probs_tbl, aes(x = Class, y = Category, fill = Prob)) +
+  geom_tile() +
+  facet_wrap(~ Variable, scales = "free_y") +
+  scale_fill_gradient(low = "white", high = "blue") +
+  labs(
+    title = "Heatmap of Conditional Probabilities",
+    x = "Latent Class",
+    y = "Category"
+  ) +
+  theme_bw()
+
+```
+
+It's hard to analyze these mainly because we don't have the original textual values with us. I think that the LCA pushes everything into numeric form and we don't know which values is which. Let's try to add the original value names.
+
+
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(purrr)
+library(ggplot2)
+
+vars <- c("Gender",
+          "Customer Type",
+          "Type of Travel",
+          "Class",
+          "Age_cat",
+          "Dist_cat",
+          "satisfaction")
+
+probs_tbl <- map2_dfr(
+  lca3$probs,
+  vars,
+  ~{
+    mat <- as.data.frame(.x)           # rivit = latent-luokat, sarakkeet = kategoriat
+    mat$Class <- rownames(mat)         # esim. "class 1:", "class 2:" tms.
+
+    levs <- levels(air_lca[[.y]])      # alkuperäiset kategorialabelit
+    kat_cols <- setdiff(colnames(mat), "Class")
+
+    if (length(kat_cols) == length(levs)) {
+      colnames(mat)[colnames(mat) != "Class"] <- levs
+    }
+
+    mat %>%
+      pivot_longer(
+        cols = -Class,
+        names_to = "Category",
+        values_to = "Prob"
+      ) %>%
+      mutate(Variable = .y)
+  }
+) %>%
+  mutate(
+    # poimitaan rivinimestä numero-osa (1, 2, 3)
+    Class_num = as.integer(gsub("[^0-9]", "", Class)),
+    Class = factor(Class_num,
+                   levels = 1:3,
+                   labels = c("Class 1", "Class 2", "Class 3")),
+    Prob = round(Prob, 3)
+  ) %>%
+  select(-Class_num)
+
+# Tarkista että luokkanimet ovat ok:
+# dplyr::count(probs_tbl, Class)
+
+ggplot(probs_tbl,
+       aes(x = Category, y = Prob, fill = Class)) +
+  geom_col(position = "dodge") +
+  facet_wrap(~ Variable, scales = "free_x") +
+  labs(
+    title = "Latenttiluokkien profiilit (LCA)",
+    subtitle = "Ehdolliset todennäköisyydet kategorisille muuttujille",
+    x = "Vastauskategoria",
+    y = "Todennäköisyys",
+    fill = "Latenttiluokka"
+  ) +
+  theme_bw() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    strip.text = element_text(face = "bold")
+  )
+
+```
+Ok good, I think this seems to work. Let's try to widen the graphs so we can see better. 
+
+```{r}
+ggplot(probs_tbl,
+       aes(x = Category, y = Prob, fill = Class)) +
+  geom_col(position = "dodge") +
+  coord_flip() +  # palkit vaakatasoon -> pidemmät "palkeista"
+  facet_wrap(~ Variable, scales = "free_y", ncol = 2) +  # 2 facetia rinnakkain
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, by = 0.2)) +
+  labs(
+    title = "Latenttiluokkien profiilit (LCA)",
+    subtitle = "Ehdolliset todennäköisyydet kategorisille muuttujille",
+    x = "Vastauskategoria",
+    y = "Todennäköisyys",
+    fill = "Latenttiluokka"
+  ) +
+  theme_bw() +
+  theme(
+    axis.text.y = element_text(size = 8),
+    axis.text.x = element_text(size = 8),
+    strip.text = element_text(face = "bold"),
+    panel.spacing = unit(1, "lines")
+  )
+
+```
+Yes, this is much better. Now we can see better. Customer type seems to be the variable that divides these classes most evidently. Classes 2 and 3 consist almost entirely of loyal customers, while class of disloyal customers. Classes 3 and 1 on the other hand mostly fly short trips, while class 2 is most probably flying medium-length trips. Gender goes about half-in-half in all classes. However, class 2 is clearly mostly satisfied, while classes 1 and 3 are most probably neutral or dissatisfied. Class 3 clearly seems to represent the holiday travellers, while classes 1 and 2 consist of business travellers. Very interesting. Let's add classes to all of our respondents, so we could use them for instance in regression analyses as predictor or dependent variables if we wanted to (we are not going to go that far today). 
+
+
+```{r}
+# Tämä antaa luokan (1,2,3) jokaiselle vastaajalle
+sample_lca$Class_membership <- apply(lca3$posterior, 1, which.max)
+
+```
+
+```{r}
+table(sample_lca$Class_membership)
+prop.table(table(sample_lca$Class_membership))
+
+```
+
+Good, pretty decently sized classes, all of them. We could try to analyze the classes more accurately if we knew some theory behind the airline passenger-oriented scientific literature :). Let's continue to LPA now.
+
+```{r}
+satisfaction_vars <- dfA %>%
+  dplyr::select(
+    `Inflight wifi service`,
+    `Departure/Arrival time convenient`,
+    `Ease of Online booking`,
+    `Gate location`,
+    `Food and drink`,
+    `Online boarding`,
+    `Seat comfort`,
+    `Inflight entertainment`,
+    `On-board service`,
+    `Leg room service`,
+    `Baggage handling`,
+    `Checkin service`,
+    `Inflight service`,
+    `Cleanliness`
+  ) %>%
+  mutate(across(everything(), as.numeric))
+
+```
+
+Lets check if there is missingness.
+
+
+```{r}
+colSums(is.na(satisfaction_vars))
+
+```
+
+There isn't. Let's standardize the variables, even though they might be in the same scale. 
+
+```{r}
+scaled_vars <- scale(satisfaction_vars)
+
+```
+
+
+Then we'll check for multicollinearity, as it could cause problems in the estimation of LPA.
+```{r}
+cor(scaled_vars)
+
+```
+```{r}
+library(corrplot)
+corrplot(cor(scaled_vars), method = "color")
+
+```
+
+
+
+I think that Houston, we don't have a problem this time. 
+
+```{r}
+boxplot(scaled_vars, las = 2)
+
+```
+Ok cool. I think that most people seem to be at least somewhat satisfied. Let's continue with the LPA. Before that we should actually cut the sample as we did previously.
+
+
+```{r}
+set.seed(123)
+idx <- sample(1:nrow(scaled_vars), 10000)
+
+scaled_vars_sub <- scaled_vars[idx, ]
+
+
+```
+
+
+
+```{r}
+library(mclust)
+lpa_fit <- Mclust(scaled_vars_sub, G = 1:6)
+summary(lpa_fit)
+
+```
+Ok McClust seems to say that 3 profiles (like with classes) is the best way to go!
+
+```{r}
+plot(lpa_fit, what = "BIC")
+
+```
+Here we can actually see why.
+
+
+```{r}
+aggregate(scaled_vars_sub, by = list(Profile = lpa_fit$classification), mean)
+
+```
+
+Now we realize that scaling actually makes these harder to analyze. We should find a way to return back to the original values. Maybe we should actually do this with non-scaled variables.
+
+
+```{r}
+set.seed(123)
+idx <- sample(1:nrow(satisfaction_vars), 10000)
+
+satisfaction_sub <- satisfaction_vars[idx, ]
+
+```
+
+```{r}
+library(mclust)
+
+lpa_raw <- Mclust(satisfaction_sub, G = 1:6)
+summary(lpa_raw)
+
+```
+
+```{r}
+plot(lpa_raw, what = "BIC")
+
+```
+Yes, let's add these profiles to the dataset and try to analyze them.
+
+
+```{r}
+satisfaction_sub$profile <- lpa_raw$classification
+
+```
+
+
+
+```{r}
+aggregate(satisfaction_sub[, -ncol(satisfaction_sub)],
+          by = list(Profile = satisfaction_sub$profile),
+          mean)
+
+```
+
+Yes, this is much clearer! Interestingly scaling doesn't always help (or it might help the estimation, but not the interpreting phase, at least if you're yearning to do it without the help of AI tools). Finally, let's try some visualizations.
+
+```{r}
+library(tidyverse)
+
+profile_means <- satisfaction_sub %>%
+  group_by(profile) %>%
+  summarise(across(everything(), mean))
+
+profile_means_long <- profile_means %>%
+  pivot_longer(-profile, names_to = "variable", values_to = "mean")
+
+ggplot(profile_means_long,
+       aes(x = variable, y = mean, color = factor(profile), group = profile)) +
+  geom_line(size = 1.2) +
+  geom_point(size = 2) +
+  theme_minimal(base_size = 13) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  labs(x = "Service attribute",
+       y = "Mean rating (1–5)",
+       color = "Profile")
+
+```
+Yes, this is pretty good. It seems that profile 3 represents those who are the most satisfied with all the different phases of the flight trip. They are not so satisfied with the gate location or the ease of online booking (or wifI), but mostly they are quite satisfied. Profile 2 seems to represent funnily those are the least satisfied with inflight wifi and who have mediocre satisfaction all-around. Though Online boarding and seat comfort they are happier with. The third profile on the other hand are happier with inflight service than profile 2 but less satisfied with online boarding and seat comfort than that group. These are quite interesting. Let's see if we can do one more visualization that would teach us something else. 
+
+
+```{r}
+ggplot(profile_means_long,
+       aes(x = variable, y = mean, group = 1)) +
+  geom_line(size = 1.2, color = "steelblue") +
+  geom_point(size = 2, color = "steelblue") +
+  facet_wrap(~ profile, ncol = 1) +
+  theme_minimal(base_size = 13) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  labs(x = "Service attribute",
+       y = "Mean rating (1–5)")
+
+```
+Harder to interpret, the differences are not so evident anymore.
+
+
+One more.
+
+```{r}
+library(pheatmap)
+
+mat <- as.matrix(profile_means[,-1])
+rownames(mat) <- paste0("Profile ", profile_means$profile)
+
+pheatmap(mat,
+         cluster_rows = FALSE,
+         cluster_cols = TRUE,
+         color = colorRampPalette(c("white", "yellow", "orange", "red"))(50),
+         main = "LPA Profile Mean Ratings")
+
+```
+Doesn't seem so intuitive as the previous ones. I think that the first visualization is definitely the winner. I think we are ready here. 
+
