@@ -1,0 +1,377 @@
+---
+title: "Missing Data / Week 1"
+author: "Timo Rantama, University of Helsinki"
+date: "Spring 2025"
+output:
+  pdf_document:
+    toc: true
+  html_document:
+    toc: true
+    theme: united
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+# sometimes it is useful to load all packages at the beginning :-)
+pacman::p_load(tidyverse, haven, sjlabelled)
+```
+
+
+
+# Warm-up: tool and set up your environment
+## RMarkdown
+
+During the working weeks of the course, this type of RMarkdown file will be shared in Moodle. If you've never used RMarkdown before, the idea is that it's a way to combine plain text using the Markdown language for formatting. In addition, RMarkdown allows you to insert code, run it, and paste the results into an output file. I have chosen to produce the RMarkdown data for this course as an html file as the final output. The 'Knit' button in RStudio will produce the final html file. For more details, see for example the following sources
+
+- <https://r4ds.had.co.nz/r-markdown.html>
+- <https://bookdown.org/yihui/rmarkdown/>
+- <https://rmarkdown.rstudio.com/lesson-1.html>
+
+
+## Set up your environment
+
+Our course uses several datasets. Today we will import some of them into the R program. Before that, be sure to create a working environment for yourself, i.e. create a folder that you will use during the course to store these demo files and save the data. Consider creating a subfolder for datasets.
+
+By default, the working directory for R code chunks is the directory that contains the Rmd document. To change the working directory is command `setwd()` and to check current working directory there is a command `getwd()`. Note. `setwd()` only works for the current code chunk, and the working directory will be restored after this code chunk has been evaluated. Instead of defining paths, consider getting familiar with RStudio projects. Book `R for Data Science` gives a nice guide on how to use RStudio projects: <https://r4ds.had.co.nz/workflow-projects.html>. However, if you end up defining your own path, the first RMarkdown chunk allows you to define a path that is valid for all chunks `knitr::opts_knit$set(root.dir = '/yourpath')`.
+
+
+
+
+
+# Some basics
+## FIMD book examples
+
+During the course, we will use several data sets. In general, when introducing new tools, methods, etc., it is a good idea to first familiarise yourself with the documentation and literature provided. A *simple piece of data* can also serve as an illustration. We will take such an approach in the course. Today we will use the airquality data that is ready in the R program and then move on to our real interest, the EVS/WVS data.
+
+*Hint.* To see more built-in example datasets type `library(help = "datasets")`. To load a dataset, type `data(NameOfTheData)` e.g. `data(Orange)`.
+
+
+```{r}
+library(help = "datasets")
+```
+
+From Flexible Imputation of Missing Data (FIMD) book:
+
+```{r very-basics}
+y <- c(1, 2, 4)
+mean(y)
+
+y <- c(1, 2, NA) # NA stands for “not available”
+mean(y)
+
+mean(y, na.rm = TRUE) # argument na.rm = TRUE
+```
+
+
+Let's use airquality data from R. We will follow FMD book's examples here. A very nice introduction to missingness in R (+ R package `naniar`) is this source: <https://tmb.njtierney.com/>.
+
+As seen above, we have ways to account for missingness and calculate outputs. When moving from simple calculations to statistical models, for example, missingness is even more problematic. Consider below a very simple example, a linear regression model. This can be fitted in the R program using the `lm()` function. Before fitting the model, let's take a peek at some basic information about the airquality data.
+
+```{r aq-desctiptives}
+summary(airquality)
+str(airquality)
+dplyr::glimpse(airquality)
+```
+
+From `summary()` and when we fit a regression model we can observe that there is missing values. From `summary()`: variable Ozone has 37 missing values and Solar.R has 7 missing values.
+
+```{r aq-linmodel}
+# Linear regression model
+fit <- lm(Ozone ~ Wind, data = airquality) # note from FMD hint: options(na.action = na.omit)
+summary(fit) # Note: (37 observations deleted due to missingness)
+# Some diagnostic plots
+plot(fit)
+```
+
+```{r aq-CC}
+# This produces error: 
+#airquality2 <- cbind(airquality, predict(fit))
+# because the two datasets (airquality and fit) have a different number of rows. Data
+# airquality has 153 obs but fit (predicted) data has 116 obs. lm() function has dropped 
+# any incomplete rows in the data.
+
+dim(airquality)
+length(predict(fit))
+
+# Indices of the first six incomplete cases by
+head(na.action(fit))
+
+# The total number of deleted cases
+naprint(na.action(fit))
+
+# The number of missing values per variable in the data is
+colSums(is.na(airquality))
+
+# Solution: Remove the incomplete cases prior to analysis. This is known as listwise deletion 
+# or complete-case analysis. In R, there are two related functions for the subset of complete 
+# cases, na.omit() and complete.cases().
+
+airquality2 <- cbind(na.omit(airquality[, c("Ozone", "Wind")]),
+                     predicted = predict(fit))
+```
+
+Add solar radiation (Solar.R) into the model 
+
+```{r aq-lm-solar}
+fit2 <- lm(Ozone ~ Wind + Solar.R, data = airquality)
+naprint(na.action(fit2))
+```
+
+
+## EVS/WVS
+
+We will use EVS/WVS data in this course. The EVS/WVS **joint data** can be downloaded from: <https://www.worldvaluessurvey.org/WVSEVSjoint2017.jsp> select from 'Data download': 'R: EVS_WVS_Joint_v5.0 R rdata extension'. Unzip the file.
+
+I have chosen to use the EVS data in these demo files, but you are welcome to explore and download other EVS/WVS data if you are interested. The EVS data that is used in this demofile is from page: <https://search.gesis.org/?source=%7B%22query%22%3A%7B%22bool%22%3A%7B%22must%22%3A%7B%22match_all%22%3A%7B%7D%7D%2C%22filter%22%3A%5B%7B%22term%22%3A%7B%22type%22%3A%22research_data%22%7D%7D%2C%7B%22term%22%3A%7B%22study_group.keyword%22%3A%22European%20Values%20Study%20(EVS)%22%7D%7D%5D%7D%7D%7D&lang=en>.  Select from 'European Values Study 2017: Integrated Dataset (EVS 2017)' and from right-hand side: 'Datasets': 'ZA7500_v5-0-0.sav.zip SPSS (Dataset) 11.7 MB'. Unzip the file.
+
+*For next week, please also download the Stata data (ZA7500_v5-0-0.dta.zip Stata (Dataset) 9.28 MB).* 
+
+Let's use the `read_sav()` function from `haven` package to import the data. Change your own file path below, i.e. where the SPSS file you downloaded is located.
+
+```{r evs-import}
+EVS <- read_sav("C:/Users/ranta/Desktop/Opiskelujutut/Missing Data/ZA7500_v5-0-0.sav", user_na=TRUE)
+```
+
+The dimensions of our data and some glimpse to the data:
+
+```{r evswvs-structure}
+dim(EVS)
+glimpse(EVS)
+```
+
+
+## Content
+
+Survey years, countries, etc.
+
+```{r evs-content}
+table(EVS$year)
+
+table(EVS$country)
+# add value labels to the table
+table(sjlabelled::as_label(EVS$country))
+
+table(sjlabelled::as_label(EVS$country), EVS$year)
+```
+
+
+
+*id_cocas - unified respondent number*
+
+
+```{r evs-id_cocas}
+head(EVS$id_cocas)
+
+# test if the variable id_cocas values are unique
+
+isUnique <- function(var){
+            return(!any(duplicated(var)))
+           }
+isUnique(EVS$id_cocas)
+```
+
+
+Different survey modes and three weight variables. 
+
+*mode - mode of data collection*
+
+Mode of data collection used for the survey.
+
+1 Computer-Assisted Personal Interviewing (CAPI)
+2 Paper-and-Pencil Interviewing (PAPI)
+3 Computer-Assisted Web Interviewing (CAWI)
+4 Mail/Post
+5 Computer-Assisted Telephone Interviewing (CATI)
+
+```{r evs-surveyMode}
+# Survey mode
+table(EVS$mode, useNA = "ifany")
+
+table(sjlabelled::as_label(EVS$mode, useNA = "ifany"))
+
+table(sjlabelled::as_label(EVS$country), sjlabelled::as_label(EVS$mode, useNA = "ifany"))
+```
+
+```{r evs-weights}
+# Weight variables
+summary(EVS$gweight)
+summary(EVS$gweight_no_edu)
+summary(EVS$dweight)
+summary(EVS$pweight)
+```
+
+*v279d_r - time of interview: duration in minutes (constructed) (Q109)*
+
+```{r evswvs-ivlength}
+summary(EVS$v279d_r)
+```
+
+
+# Your turn
+## Weekly task
+
+Have a look at the EVS/WVS documentation. Try to find out, for example, what is the population (universe) of the study? How was the data collected (sampling method and survey mode)? What does the documentation say about missingness? 
+
+Try to make a similar analysis of the EVS/WVS data as above, but now with some self-selected variables. There is no need to get anything perfect and it is interesting to see if there is something you do not succeed in. So report your attempt rather than the results obtained. Save your weekly task (this updated RMarkdown & html files) to Moodle.
+
+
+Timo's answer: Starting by taking some snippets of code from "The Missing Book" by Tierney & Horst (2021). They don't seem to work that well with such a big data set. "Data exceeds recommended size for visualisation". I tried to sort it out with the argument `warn_large_data` = `FALSE` but then the program just froze :). It also halted the knitting so I had to take those codes away. But I left them here anyway, just not in chunks.
+
+
+#library(naniar)
+#library(dplyr)
+#vis_miss(EVS, cluster = TRUE)
+
+#n_miss(EVS)
+#prop_miss(EVS)
+#gg_miss_var(EVS)
+#miss_var_summary(EVS)
+#miss_var_table(EVS)
+
+
+Timo's answer: Next I wanted to get a glimpse about how many missing answers where there by every answer and how many percents that amounted to. You can see that from the table below. There's certainly too much data here for the reader but I think that it is good to see which questions where answered the least. I got this code from AI. 
+
+
+```{r}
+colSums(is.na(EVS))
+colMeans(is.na(EVS)) * 100
+missing_summary <- data.frame(
+  Variable = names(EVS),
+  Missing_Count = colSums(is.na(EVS)),
+  Missing_Percentage = colMeans(is.na(EVS)) * 100)
+print(missing_summary)
+```
+
+
+
+
+```{r}
+fit <- lm(v1 ~ v2, data = EVS) # note from FMD hint: options(na.action = na.omit)
+summary(fit) 
+
+plot(fit)
+```
+
+Timo's answer: Here I just took randomly the first two questions to see what R would say about missing data with these. There were 833 missing observations deleted with these variables and I think the graphs look pretty strange because of this. Next I'm going to do some random observations about some variables for the sake of practice. AI helped me with getting codes right. I wanted to get a glimpse of what the different countries thought of the same questions and how many NA's there were. 
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(janitor)
+library(sjlabelled)
+
+
+question_text <- get_label(EVS$v1)
+
+
+count_table <- EVS %>%
+  mutate(
+    v1_label = as_label(v1),
+    country_label = as_label(country)
+  ) %>%
+  count(country_label, v1_label) %>%
+  pivot_wider(names_from = v1_label, values_from = n, values_fill = 0) %>%
+  rowwise() %>%
+  mutate(Total_Responses = sum(c_across(where(is.numeric)))) %>% 
+  ungroup() %>%
+  adorn_totals("row") 
+
+
+cat("Question:", question_text, "\n\n")
+print(count_table)
+
+```
+```{r}
+library(dplyr)
+library(tidyr)
+library(janitor)
+library(sjlabelled)
+
+
+question_text <- get_label(EVS$v3)
+
+
+count_table <- EVS %>%
+  mutate(
+    v3_label = as_label(v3),
+    country_label = as_label(country)
+  ) %>%
+  count(country_label, v3_label) %>%
+  pivot_wider(names_from = v3_label, values_from = n, values_fill = 0) %>%
+  rowwise() %>%
+  mutate(Total_Responses = sum(c_across(where(is.numeric)))) %>% 
+  ungroup() %>%
+  adorn_totals("row") 
+
+
+cat("Kysymys:", question_text, "\n\n")
+print(count_table)
+```
+
+
+Timo's answer: Here I did the same with the third question. Next I wanted to look at one country specicifally with this question. What the respondents of Finland thought of this question, here's a little graph. 
+
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(sjlabelled)
+
+
+finland_data <- EVS %>%
+  filter(as_label(country) == "Finland") %>%
+  mutate(v3_label = as_label(v3))
+
+
+ggplot(finland_data, aes(x = v3_label)) +
+  geom_bar(fill = "steelblue", color = "black") +
+  labs(title = paste("Finland:", get_label(EVS$v3)),
+       x = "Answer",
+       y = "Amount") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)) 
+
+```
+
+
+
+Timo's answer: Works pretty well, even though the "not at all important" and NA columns are so small that they don't really fit in the same scale even. Next I'm going to create a pie chart with this same question. The percent numbers of 'NA' and 'not at all important' are getting a little bit entangled with each other, but it's still a useful visualization in my opinion. Once again AI helped me with the codes. 
+
+
+
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(sjlabelled)
+
+
+finland_data <- EVS %>%
+  filter(as_label(country) == "Finland") %>%
+  mutate(v3_label = as_label(v3))
+
+
+pie_data <- finland_data %>%
+  count(v3_label) %>%
+  mutate(percentage = n / sum(n) * 100)  
+
+
+ggplot(pie_data, aes(x = "", y = n, fill = v3_label)) +
+  geom_bar(stat = "identity", width = 1, color = "black") +
+  coord_polar("y", start = 0) +  
+  labs(title = paste("Finland:", get_label(EVS$v3))) +
+  theme_void() +  
+  scale_fill_brewer(palette = "Set3") +  # Väripaletti
+  geom_text(aes(label = paste0(round(percentage, 1), "%")), 
+            size = 5, nudge_y = 0.05)  
+
+```
+```{r}
+table(EVS$mm_select_sample, useNA = "ifany")
+
+table(sjlabelled::as_label(EVS$mm_select_sample, useNA = "ifany"))
+
+table(sjlabelled::as_label(EVS$country), sjlabelled::as_label(EVS$mm_select_sample, useNA = "ifany"))
+```
+
+Timo's answer: Finally I wanted to get a glimpse of the sampling method, similarly as we took a glimpse of the 'mode' in the class. This table above turned out to be quite lengthy and for some reason not all the tables looked alike to the first variable "interviewer administred", which looked quite punctual in my opinion. Perhaps the amount of zeros in the other options shaped the tables somehow. In conclusion it was fun to try different things with the dataset. I realized that not everything was working properly right away and probably some alterations should be done with datasets of different sizes, referring to those codes in "the Missing book". Hopefully this, what I've done, is enough here. 
