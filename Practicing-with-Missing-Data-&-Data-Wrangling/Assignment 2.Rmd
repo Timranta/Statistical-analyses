@@ -1,0 +1,422 @@
+---
+title: "Missing Data / Week 2"
+author: "Timo Rantama, University of Helsinki"
+date: "Spring 2025"
+output:
+  pdf_document:
+    toc: true
+  html_document:
+    toc: true
+    theme: united
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+# sometimes it is useful to load all packages at the beginning :-)
+pacman::p_load(tidyverse, visdat, naniar, haven, sjlabelled)
+```
+
+
+We start with simple examples from the FIMD book. After that, we will move on to the EVS/WVS data.
+
+# FIMD: airquality
+
+Let's recall the basics of our small data set. We have 153 observations and 6 variables. From `str()` we can see that one of the variables type is numeric and all others are integers. Variables Ozone and Solar.R have missing observations.
+
+```{r aq-basics}
+summary(airquality)
+str(airquality)
+dplyr::glimpse(airquality)
+```
+## Visualizing missing data
+
+There are many ways (and packages) to illustrate missing values in the R program. Here are a few.
+
+```{r aq-visdat}
+# vis_dat package
+#library(visdat)
+
+# vis_dat gives you an at-a-glance ggplot object of what is inside a dataframe. Cells are coloured according to what class they are and whether the values are missing. As vis_dat returns a ggplot object, it is very easy to customize and change labels, and customize the plot
+vis_dat(airquality)
+
+# vis_miss provides an at-a-glance ggplot of the missingness inside a dataframe, colouring cells according to missingness, where black indicates a missing cell and grey indicates a present cell. As it returns a ggplot object, it is very easy to customize and change labels.
+vis_miss(airquality)
+```
+
+```{r aq-scatterplot}
+# Missingness relationships
+ggplot(airquality, 
+       aes(x = Solar.R, 
+           y = Ozone)) + 
+  geom_point()
+# Note. warning!
+```
+
+```{r aq-naniar}
+#library(naniar)
+
+ggplot(airquality, 
+       aes(x = Solar.R, 
+           y = Ozone)) + 
+  geom_miss_point()
+```
+
+```{r aq-naniar-facets}
+ggplot(airquality, 
+       aes(x = Solar.R, 
+           y = Ozone)) + 
+  geom_miss_point() + 
+  facet_wrap(~Month)
+```
+
+Plot the number of missings for each variable and the number of missings for each variable by month.
+
+```{r aq-miss-by-var}
+gg_miss_var(airquality)
+
+gg_miss_var(airquality, show_pct = TRUE)
+
+gg_miss_var(airquality, facet = Month)
+```
+
+
+```{r aq-vim, message=FALSE}
+### Package VIM
+library(VIM)
+
+# visualize missingness 
+missing <- aggr(airquality, prop = F, numbers = T)
+## in proportions
+#aggr(airquality, prop = T, numbers = T)
+
+```
+
+```{r aq-amelia, message=FALSE}
+### Package Amelia
+#install.packages("Amelia")
+library(Amelia)
+# missingness map
+missmap(airquality)
+```
+
+```{r aq-mice, message=FALSE}
+### Package mice
+#install.packages("mice")
+## Load mice package for Multivariate Imputation by Chained Equations (MICE)
+library(mice)
+patterns <- md.pattern(airquality)
+```
+
+
+# EVS/WVS data
+## From last week 
+
+Last time we used the haven package function `read_sav()` to import EVS data that was in SPSS format. If you look at the documentation of the `read_sav()` function in haven package, you will find in the documentation argument `user_na`. Test the argument; with and without.
+
+```{r evs-import-test}
+EVS <- read_sav("C:/Users/ranta/Desktop/Opiskelujutut/Missing Data/ZA7500_v5-0-0.sav", user_na=TRUE)
+
+Childbarometer <- read_por("C:/Users/ranta/Desktop/Opiskelujutut/Missing Data/FSD3134/Study/Data/daF3134_eng.por")
+```
+
+Check structure:
+
+```{r evs-str}
+str(EVS$dweight)  # NOTE.  @ na_values  : num -4
+str(EVS$v7)       # NOTE.  @ na_range   : num [1:2] -10 -1
+
+# Example: let's look at the structure for two variables dweight and v7
+str(EVS2$dweight)
+str(EVS2$v7)
+
+```
+
+We use Stata data file and import data once again:
+
+```{r evs-import-Stata}
+EVS3 <- read_dta("C:/Users/ranta/Desktop/Opiskelujutut/Missing Data/ZA7500_v5-0-0.dta")
+
+# structure for dweight and v7
+str(EVS3$dweight)
+str(EVS3$v7)
+```
+
+Compare very basic descriptives:
+```{r evs-table-summary}
+table(EVS$v7, useNA = "ifany")
+table(EVS2$v7, useNA = "ifany")
+table(EVS3$v7, useNA = "ifany")
+
+summary(EVS$dweight)
+summary(EVS2$dweight)
+summary(EVS3$dweight)
+```
+
+
+
+
+## Selecting variables and cases (=countries)
+
+The data file contains several countries. Because the data file is “huge”, it is better to select a smaller set of the variables and countries. 
+
+Your task will be after our session to create your own selections. Select then about 20 to 40 variables. When making your own choices, it is worth including variables related to the structure of the data (id_cocas, year, country, c_abrv) and some variables about the background of the respondents. 
+
+I make my choices from the EVS data, but why not also take either EVS2 or EVS3 as a starting point or even WVS data.
+
+
+```{r evs-selectVar}
+week2data <- EVS %>% 
+  # select variables
+  select(id_cocas, caseno, year, country, c_abrv, mode, mm_mixed_mode, v7, v8, v31:v39, v133, v225, v226, age, v279d_r,gweight, gweight_no_edu, dweight, pweight, age_r3_weight, v225_weight, v243_r_weight) %>%   
+  # filter countries
+  filter(c_abrv %in% c("DE", "DK", "EE", "FI", "SE", "GB"))
+```
+
+```{r}
+#str(week2data)
+glimpse(week2data)
+```
+
+## Explore data
+
+Let's start the exploration by creating a codebook of our data and then trying to draw an illustration of the missingness in our data. If you want to know more information about variable and value labels, the page <https://strengejacke.github.io/sjlabelled/articles/labelleddata.html> might be useful.
+
+In the code book below, the file path is "hard-coded", so replace it with your own.
+
+```{r evs-codebook0}
+#library(sjlabelled)
+get_label(week2data)
+get_labels(week2data)
+
+
+#----- Codebook for the restricted data
+library(codebookr)
+week2data_codebook <- codebook(week2data)
+# create a word file called week2data_codebook.docx
+print(week2data_codebook, "C:/Users/ranta/Desktop/Opiskelujutut/Missing Data/week2data_codebook.docx")
+```
+
+Next, let's visualise!
+
+```{r evs-visdat}
+
+# For some reason I get an error message if I try to use the vis_dat() function. The fix seems to be to load the haven package into the session.
+library(haven)
+
+# vis_dat package
+vis_dat(week2data)
+
+vis_miss(week2data)
+```
+
+
+
+```{r evs-facets}
+gg_miss_var(week2data)
+
+gg_miss_var(week2data, show_pct = TRUE)
+
+gg_miss_var(week2data, facet = mode)
+gg_miss_var(week2data, facet = c_abrv)
+
+week2data %>% filter(mode==1) %>% gg_miss_var(facet = c_abrv)
+week2data %>% filter(mode==3) %>% gg_miss_var(facet = c_abrv)
+week2data %>% filter(mode==4) %>% gg_miss_var(facet = c_abrv)
+```
+
+
+## Missing patterns
+
+```{r evs-pattern}
+# Perhaps in some cases is better to select some subset
+misstable <- week2data %>% select(v32:v39) %>% md.pattern(., rotate.names=TRUE)
+```
+
+
+
+## Stata dataset as a starting point...
+
+Let us now consider a situation where the data is a slightly different form than before. We have noticed that if dataset is imported from a Stata data file (our imported datafile was called EVS3), there exist negative values to mark missingness.
+
+```{r evs3-selectVar}
+week2data_3 <- EVS3 %>% 
+  # select variables
+  select(id_cocas, caseno, year, country, c_abrv, mode, mm_mixed_mode, v7, v8, v31:v39, v225, v226, v133, age, v279d_r,gweight, gweight_no_edu, dweight, pweight, age_r3_weight, v225_weight, v243_r_weight) %>%   # filter countries
+  filter(c_abrv %in% c("DE", "DK", "EE", "FI", "SE", "GB"))
+```
+
+```{r}
+#str(week2data_3)
+# recall our example
+table(week2data_3$v7)
+```
+
+
+Let's draw some figures for this data
+```{r evs3-visdat}
+# vis_dat package
+
+vis_miss(week2data_3)
+
+gg_miss_var(week2data_3)
+```
+
+The data would appear to be "complete", but this is not the case and we know from the data documentation that **the missingness is marked with negative values in the data**. So now we would have to take into account the negative values and use the missing data notation of the R program, i.e. NA. There are many ways to do this, but here's a rather nice one that works using the `naniar` package. 
+
+In principle, we could convert the negative values of the whole data set into missing values at once. Let's do it a bit more sophisticated and at the same time get some ideas for the selection of variables, for example. Below the recoding is done in such a way that new variables are created, i.e. we keep the old variables in the data. It depends on the goal whether to overwrite the old variables or to create new ones. Either way, remember to leave a trace, i.e. work in such a way that you always go one step backwards. Remember to check the changes you have made!
+
+```{r evs3-naniar}
+#library(naniar)
+
+# Mutate selected variables; here just some examples
+# note. %in%, across(), starts_with()
+week2data_3m <- week2data_3 %>%
+  mutate(
+    across(c(v7, v8, v225, v226, v133, age, v279d_r), ~replace(., . < 0, NA), .names = "{.col}_m"),
+    across(starts_with("v3"), ~replace(., . %in% c(-10,-9,-8,-7,-6,-5,-4,-3,-2,-1), NA), .names = "{.col}_m"),
+    dweight_m = replace(dweight, dweight == -4, NA)
+ )
+
+# Check e.g. variable v7 and dweight
+table(week2data_3m$v7, week2data_3m$v7_m, useNA = "ifany")
+summary(week2data_3m$dweight); summary(week2data_3m$dweight_m)
+```
+
+Now let's rerun the plots.
+
+```{r evs3-rerun-visdat}
+week2data_3m %>% 
+  select(id_cocas, caseno, year, country, c_abrv, mode, mm_mixed_mode, v7_m, v8_m, v31_m:v39_m, v225_m, v226_m, age_m, v279d_r_m, dweight_m) %>% 
+  vis_dat(.)
+
+week2data_3m %>% 
+  select(id_cocas, caseno, year, country, c_abrv, mode, mm_mixed_mode, v7_m, v8_m, v31_m:v39_m, v225_m, v226_m, age_m, v279d_r_m, dweight_m) %>% 
+  vis_miss(.)
+```
+
+
+
+
+## Save your data
+
+Save your data sets for future weeks.
+
+```{r evswvs-save-data}
+#save(week2data_m, file = "C:/Users/ranta/Desktop/Opiskelujutut/Missing Data/week2data_m.RData")
+save(week2data, file = "C:/Users/ranta/Desktop/Opiskelujutut/Missing Data/week2data.RData")
+save(week2data_3m, file = "C:/Users/ranta/Desktop/Opiskelujutut/Missing Data/week2data_3m.RData")
+```
+
+
+# Your turn
+## Weekly task
+
+Select your own subset of EVS/VWS data.  Select then about 20 to 40 variables and visualize the missingness. 
+
+Make the best use of the possibilities offered by R and also try to comment on the results you get.
+
+```{r}
+library(sjlabelled)
+get_label(EVS3)
+library(Hmisc)
+print(table(EVS3$c_abrv))
+```
+Timo's answer: First I wanted to receive the label list in order to decide variables for my own subset. I wanted to exercise with the Stata-dataset (EVS3). There was no specific substance behind these choices, expect for v116-v133 that were measuring for trust in the institutions. For countries I wanted to have the Baltic countries and certain other eastern European countries such as Finland, Poland and Czech Republic. If I wanted to study and compare the institution trust in these countries, I could develop this subset into a more finetuned model. I also kept the structural variables as you suggested. First I actually had even more variables, but the visualizations were getting really blurry. So I decided to simplify it to these choices. 
+```{r}
+week2datamyturn <- EVS3 %>% 
+  # select variables
+  select(id_cocas, caseno, year, country, c_abrv, mode, mm_mixed_mode, v1:v10, v116:v133, age, v279d_r, gweight, gweight_no_edu, dweight, pweight, age_r3_weight, v225_weight, v243_r_weight) %>%   
+  # filter countries
+  filter(c_abrv %in% c("LT", "LV", "EE", "FI", "PL", "CZ"))
+```
+
+
+Timo's answer: Next, getting a glimpse of the data to see what kinds of values are within. We can see that there are negative values, which is a indication of NA's. They should be mutated in order to clarify the dataset and get a clear glimpse of how much missingness is there. 
+```{r}
+glimpse(week2datamyturn)
+```
+```{r}
+library(codebookr)
+week2datamyturn_codebook <- codebook(week2datamyturn)
+# create a word file called week2data_codebookmyturn.docx
+print(week2datamyturn_codebook, "C:/Users/ranta/Desktop/Opiskelujutut/Missing Data/week2data_codebookmyturn.docx")
+```
+
+
+Timo's answer: Here I'm creating the handy codebook for my subset. It really helps when you can view this Word-document alongside when working with R, so you don't always have to open the dataset here in the program. I think that this might the point of the codebook, or is there something else to it? Next I try to make the visualizations of missingness, but this code once again tells that the dataset is complete. That's because it thinks that the negatives are real values belonging to the dataset. 
+```{r}
+library(haven)
+
+# vis_dat package
+vis_dat(week2datamyturn)
+
+vis_miss(week2datamyturn)
+```
+```{r}
+table(week2datamyturn$v121
+      )
+```
+
+Timo's answer: Here I just handpicked a random variable to see how do the missing values look like with regular questions. Then here below, I mutate all the negative, missing values to NA's. AI helped me in generating this code with my own variables. Now every variable ends with "_m". Then checking with the table and the summary if everything went correctly with these exemplary variables. To my eye they look good and it seems so that everything went soundly. 
+
+```{r}
+#library(naniar)
+
+# Mutate selected variables; here just some examples
+# note. %in%, across(), starts_with()
+week2datamyturnm <- week2datamyturn %>%
+  mutate(
+    across(c(v1:v10, v116:v133, age, v279d_r), ~replace(., . < 0, NA), .names = "{.col}_m"),
+    across(starts_with("v3"), ~replace(., . %in% c(-10,-9,-8,-7,-6,-5,-4,-3,-2,-1), NA), .names = "{.col}_m"),
+    gweight_m = replace(gweight, gweight == -4, NA),
+    gweight_no_edu_m = replace(gweight_no_edu, gweight_no_edu == -4, NA),
+    dweight_m = replace(dweight, dweight == -4, NA),
+    pweight_m = replace(pweight, pweight == -4, NA),
+    age_r3_weight_m = replace(age_r3_weight, age_r3_weight == -4, NA),
+    v225_weight_m = replace(v225_weight, v225_weight == -4, NA),
+    v243_r_weight_m = replace(v243_r_weight, v243_r_weight == -4, NA)
+  )
+
+# Check e.g. variable v1 and gweight
+table(week2datamyturnm$v1, week2datamyturnm$v1_m, useNA = "ifany")
+summary(week2datamyturnm$gweight); summary(week2datamyturnm$gweight_m)
+
+
+```
+```{r}
+table(week2datamyturnm$v133, week2datamyturnm$v133_m, useNA = "ifany")
+val_labels(week2datamyturnm$v133_m)
+```
+Timo's answer: Here I wanted to check the labels so that no NA's were still hiding there. Those 0-values got me slightly suspicious, but it seems that they belong to the possible answers. 
+
+```{r}
+gg_miss_var(week2datamyturnm)
+
+gg_miss_var(week2datamyturnm, show_pct = TRUE)
+
+gg_miss_var(week2datamyturnm, facet = mode)
+gg_miss_var(week2datamyturnm, facet = c_abrv)
+
+week2datamyturnm %>% filter(mode==1) %>% gg_miss_var(facet = c_abrv)
+week2datamyturnm %>% filter(mode==3) %>% gg_miss_var(facet = c_abrv)
+week2datamyturnm %>% filter(mode==4) %>% gg_miss_var(facet = c_abrv)
+```
+Timo's answer: Making a couple of visualizations with these commands. Everything looks fine, except for that the labels get slightly entangled with each other. That's probably because there are too many variables here. But that's more of a graphical problem and if I were to make the final graphs, I would spend more time enhancing the subset and its values and distances of the texts. Anyhow, you can clearly see the missingness with different variables and with different countries aswell. 
+
+
+```{r}
+table(week2datamyturnm$v132_m, useNA = "ifany")
+```
+Timo's answer: Here, once again picking a random variable and checking if there are no negative values hiding in there. 
+
+```{r}
+week2datamyturnm %>% 
+  select(id_cocas, caseno, year, country, c_abrv, mode, mm_mixed_mode, 
+         v1_m:v10_m, v116_m:v133_m, age_m, v279d_r_m, 
+         gweight_m, gweight_no_edu_m, dweight_m, pweight_m, 
+         age_r3_weight_m, v225_weight_m, v243_r_weight_m) %>% 
+  vis_dat()
+
+```
+
+Timo's answer: Finally, running the plot again and seeing the NA's more clearly in the dataset. Here in this graph the label names actually look quite nice and we get a nice glimpse of the real missingness in our data. (Edit: Actually in the PDF-file the gray NA's turn out slightly indistinct, they look better here in R)
