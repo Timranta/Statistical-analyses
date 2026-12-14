@@ -2,6 +2,7 @@ Factor Analysis & Structural Equation Models
 A collection of six applied projects exploring exploratory and confirmatory factor analysis (EFA and CFA), structural equation modelling (SEM), model evaluation, and measurement invariance. The projects utilize various datasets and focus on model specification, estimation, fit evaluation, comparison, and interpretation.
 
 The analyses primarily utilize R and the lavaan package, complemented by graphical representations of factor structures and structural equation models.
+
 Project 1: Descriptive Statistics, Exploratory and Confirmatory Factor Analysis
 Descriptive statistical analyses followed by exploratory and confirmatory factor analyses using the Decathlon dataset. The project introduces factor analytical approaches to identifying and evaluating latent structures within multivariate data.
 
