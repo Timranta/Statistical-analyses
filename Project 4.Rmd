@@ -1,0 +1,900 @@
+---
+title: "COS-D419 Factor Analysis and Structural Equation Models 2025, Assignment 4"
+author: "Timo Rantama"
+date: "`r Sys.Date()`"
+output:
+  pdf_document: default
+  word_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# SEM & teacher burnout
+
+## Exercise 4.1
+
+Draw the graph of the initial, full structural equation model. Make sure that you have included all the specified paths.
+
+Estimate the initial model using the robust MLM estimator *(robust variant of the ML estimator, to be precise!)* and present a brief summary of the model fit.
+
+### Read in the data set:
+
+Start by downloading the data file from Moodle to your Project folder!
+
+```{r}
+library(tidyverse)
+library(readr)
+
+MBIdata <- read_csv("ALLSEC.CSV", show_col_types = FALSE) 
+glimpse(MBIdata)
+```
+
+### Explore the data (always do that!):
+
+```{r}
+
+# Consider proceeding a bit differently than before - see what others have done!
+# Please use colors, and prefer graphical summaries to numerical ones.
+# (This is useful warm-up exercise before starting the actual workout!)
+library(psych)
+library(dplyr)
+library(knitr)
+library(tidyr)
+library(corrplot)
+# basic statistics:
+library(psych)
+describe(MBIdata)
+
+# histograms:
+MBIdata %>% pivot_longer(cols = everything()) %>%
+  ggplot(aes(x = value)) + 
+  geom_histogram(binwidth = 1) +
+  facet_wrap(~name, nrow = 6, ncol = 6)
+
+# correlation matrix:
+MBIdata %>% cor() %>% round(digits = 2)
+
+
+#correlation heatmap
+corrplot(cor(MBIdata, use = "pairwise.complete.obs"), method = "color", type = "upper")
+
+# correlation plot:
+corrplot(cor(MBIdata, use = "pairwise.complete.obs"), 
+         method = "color", 
+         type = "lower",
+         order = "hclust",
+         tl.cex=.5,
+         title = "Correlation Heatmap of the Data")  
+# Clusters
+cor_matrix <- cor(MBIdata, use = "pairwise.complete.obs")
+dist_matrix <- as.dist(1 - cor_matrix)
+hc <- hclust(dist_matrix, method = "ward.D2")
+# Plot the dendrogram
+plot(as.dendrogram(hc),
+main = "Hierarchical Clustering of Variables",
+ylab = "Distance",
+cex.lab = 0.8,
+cex.axis = 0.7,
+cex.main = 1.2)
+
+# QQ plots
+MBIdata %>%
+pivot_longer(cols = everything(), names_to = "Variable", values_to = "Value") %>%
+ggplot(aes(sample = Value)) +
+stat_qq() + stat_qq_line() +
+facet_wrap(~ Variable, scales = "free") +
+theme(aspect.ratio = 1/2) +
+labs(title = "QQ Plots for Normality Check")
+```
+
+Timo's answer: (Edit 8.3: Clearer QQ-plots and now using the 'order = "hclust"'-function with corrplots as suggested) Using some of the descriptive tools and looking at the histograms, we can see that the data is perhaps slightly more normally distributed than in previous exercises. Just looking at the data, there doesn't seem to be any missing values. First, acquiring the basic statistics such as mean, sd and median is handy, as we can see from that whether the data is tilted towards one end. For instance, we can see that the PA-variables are quite strongly tilted towards right (higher values), but RA-variables more to the left (smaller values). From the correlation plot and heatmap we can see the regressions of the items, which doesn't offer any big surprises. Then, using a cluster graph we can visually sort out the items in a more cohesive way and put them in an hierarchilar order. Finally the QQ-plot offers us additional evidence about the normality of the distribution of the data. Everything looks quite good and we are going to use the robust model of the ML-estimate anyway, so the data doesn't have to be normally distributed anyway.
+
+### Define the initial, full structural equation model and visualize it:
+
+Here's an example of how to draw the model before estimating it. Feel free to modify the R code!
+
+**OBS!** I have given the model syntax below using *numeric names* for the factors (F1, F2 etc.), thus following Byrne's book. However, that is NOT the best practice, so you might consider changing those names. (It might make your task somewhat easier...)
+
+```{r}
+library(semPlot)
+
+initial_model <- '
+# Factors:
+ RA1 =~ ROLEA1 + ROLEA2 + DEC2
+ RC2 =~ ROLEC1 + ROLEC2
+ WO3 =~ WORK1 + WORK2
+ CC4 =~ CCLIM1 + CCLIM2 + CCLIM3 + CCLIM4
+ DM5 =~ DEC1 + DEC2
+ SS6 =~ SSUP1 + SSUP2 + DEC2
+ PS7 =~ PSUP1 + PSUP2
+ SE8 =~ SELF1 + SELF2 + SELF3
+ ELC9 =~ ELC1 + ELC2 + ELC3 + ELC4 + ELC5
+EE10 =~ EE1 + EE2 + EE3
+DP11 =~ DP1 + DP2
+PA12 =~ PA1 + PA2 + PA3
+# Regressions:
+ SE8 ~ DM5 + SS6 + PS7
+ ELC9 ~ DM5
+EE10 ~ RC2 + WO3 + CC4
+DP11 ~ RC2 + EE10
+PA12 ~ RA1 + SE8 + ELC9 + EE10 + DP11
+'
+
+semPaths(semPlotModel(initial_model),
+             style = "lisrel",
+             rotation = 2,
+             sizeLat = 8, 
+             sizeLat2 = 3,
+             sizeMan = 8,
+             sizeMan2 = 2,
+             shapeMan = "rectangle",
+             edge.color = "red")
+
+```
+
+Timo's answer: I renamed the factors according to the names proposed by Byrne. This way we can keep track of the real names and theory more efficiently when going forward with this model. I still keep them shortened by the first letters of the words, as the visualization abbreviates the words anyway to fit the graph (I tried it with the full words also). Furtherly, I kept the numbers intact so I could easily follow what Byrne proposes in the book (using only the factor numbers). For example "RA" stands for "Role Ambiguity" and "PS" stands for Peer Support. These are the names from the theory.
+
+### Estimate the SEM model:
+
+*Note:* Here, we will use the sem() function for the estimation, instead of the cfa() function, as we are now working with a full SEM (i.e., CFA + regression paths).
+
+```{r}
+library(lavaan)
+
+model1 <- initial_model # defined above
+
+# Estimate the model with the robust (MLM) estimator:
+sem1 <- sem(model1, data = MBIdata, estimator = "MLM")
+
+# Numerical summary of the model:
+summary(sem1, fit.measures = TRUE, standardized = TRUE)
+
+```
+
+Timo's answer:
+
+(Edit 8.3: Now reading and interpreting the scaled estimators and mentioning the n.s. parameters estimates) There are four n.s. parameter estimates (EE10 on RC2, EE10 on W03, EE10 on CC4 and PA12 on RA1) which we will have to address a little bit later. We can see from the robust ML estimator (loaded with Satorra-Bentler correction) that the values look good. Chi-square's p-value is 0.000 due to the sensitiveness of the estimator, but CFI (0.940) and TLI (0.930) are quite close to the ideal ranges of close to 1.0, as well as the robust RMSEA (0.043) and SRMR (0.053) that indicate a good or moderate fit. Looking at the latent variables, we can see that the items fit their corresponding factors quite nicely. Only the latent variable of "DM" (Decision-making) seems quite weak, consisting only of two item parcels, from which the other one doesn't really correlate that much with the latent variable (0.218). There are also four statistically non-significant parameter estimates on the structural regression paths, for instance "Classroom Climate" (p = .209) which we might have to remove a little bit later for the sake of clarity and parsimony, when we have acquired the best model for us. One of the variances is negative ("EE" = Emotional Exhaustion) and all the non-significant p-values are also in this sector, which entails that this part of the model might need some further adjustment.
+
+## Exercise 4.2
+
+Proceed **step by step** following the guidelines given in the lecture material, i.e., implement the modifications **one at a time**, testing and studying each step. See (and report) how the fit improves and which parameters are suggested to be modified. Please be careful! There will (always) be a lot of suggestions... Do not list all the MIs (only a few of them are useful!), try to keep your report as concise as possible.
+
+*Note:* A good way to proceed is to collect the necessary information (i.e., which parameter was modified and how, MI, EPC, chi-square, df, CFI, TLI, scaling correction factor, RMSEA, and SRMR) of each modelling step to a **table** (in a way or another). (Some examples in R code were given in Assignment 3, consult also the reports by other students, if you do not know how to proceed.) **Such tables makes it easy to see how the results of the modelling develop through each step.**
+
+The best practice is to build the tables step by step: In the first table you will have only one row, then two rows, then three rows etc., and in the final version of the table you will have all the steps collected together on *k* rows, representing the *k* steps of the modelling process.
+
+### Calculating the MLM $\chi^2$ difference tests
+
+Calculate the MLM $\chi^2$ difference tests between the consecutive models of the above steps, as advised in the lecture material (p.14-15). Do those calculations in detail at least once or twice so that you get the idea.
+
+*Note:* The formulas are simpler than they are in Byrne's book (p.168-169), where both MLM and ML estimations are needed. For more information, see: <https://statmodel.com/chidiff.shtml>. For the calculations, use R (of course).
+
+However, **the easiest and most straightforward way** is to use the ready-made function lavTestLRT() or anova() from the lavaan package, for example: anova(sem1, sem2)
+
+```{r}
+
+# (copy and modify the R codes given earlier)
+
+ 
+# Here's a piece of code (feel free to modify!) for simplifying the MI lists:
+library(dplyr)
+modindices(sem1, standardized = TRUE, sort. = TRUE, maximum.number = 20) %>%
+  filter(op == "~")
+# Listing only the 10 largest ones:
+MI <- modindices(sem1, standardized = TRUE, sort. = TRUE)
+head(MI, n = 10)
+
+# Another way:
+modindices(sem1, standardized = TRUE, sort = TRUE, maximum.number = 10) %>%
+  kable(digits = 3, align = "rclccccc")
+```
+
+Timo's answer: Looking at this first model, we can see that there's quite strong overlap with factors DP11 and CC4. Misindice is 112.597, which means that we should respecify the next model as a first step to take this into account. There's furtherly additional insight that we can take from this, but it's wise to advance one step in a time.
+
+```{r}
+library(lavaan)
+library(semPlot)
+
+# Määritellään SEM-malli
+model2 <- '
+# Factors:
+ RA1 =~ ROLEA1 + ROLEA2 + DEC2
+ RC2 =~ ROLEC1 + ROLEC2
+ WO3 =~ WORK1 + WORK2
+ CC4 =~ CCLIM1 + CCLIM2 + CCLIM3 + CCLIM4
+ DM5 =~ DEC1 + DEC2
+ SS6 =~ SSUP1 + SSUP2 + DEC2
+ PS7 =~ PSUP1 + PSUP2
+ SE8 =~ SELF1 + SELF2 + SELF3
+ ELC9 =~ ELC1 + ELC2 + ELC3 + ELC4 + ELC5
+ EE10 =~ EE1 + EE2 + EE3
+ DP11 =~ DP1 + DP2
+ PA12 =~ PA1 + PA2 + PA3
+
+# Regressions:
+ SE8 ~ DM5 + SS6 + PS7
+ ELC9 ~ DM5
+ EE10 ~ RC2 + WO3 + CC4
+ DP11 ~ RC2 + EE10
+ PA12 ~ RA1 + SE8 + ELC9 + EE10 + DP11
+
+# Post-hoc:
+ DP11 ~ CC4
+'
+
+# Estimoidaan malli
+sem2 <- sem(model2, data = MBIdata, estimator = "MLM")
+
+# Tulostetaan mallin yhteenveto
+summary(sem2, fit.measures = TRUE, standardized = TRUE)
+
+# Piirretään polkumalli
+semPaths(sem2,
+         style = "lisrel",
+         rotation = 2,
+         sizeLat = 8, 
+         sizeLat2 = 3,
+         sizeMan = 8,
+         sizeMan2 = 2,
+         shapeMan = "rectangle",
+         edge.color = "red")
+```
+```{r}
+#Vertaillaan model 1 ja model 2:
+# Robustit estimaattorit (MLR tai vaihtoehtoisesti WLSMV, jos data on kategorista)
+sem1 <- sem(model1, data = MBIdata, estimator = "MLM")
+sem2 <- sem(model2, data = MBIdata, estimator = "MLM")
+
+# Haetaan fit-measurementit robustisti
+fit1 <- fitMeasures(sem1, c("chisq.scaled", "df.scaled", "pvalue.scaled", "cfi.robust", 
+                             "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", 
+                             "rmsea.ci.upper.robust", "srmr"))
+fit2 <- fitMeasures(sem2, c("chisq.scaled", "df.scaled", "pvalue.scaled", "cfi.robust", 
+                             "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", 
+                             "rmsea.ci.upper.robust", "srmr"))
+
+# Muotoillaan numerot näyttämään vain kaksi desimaalia ilman tieteellistä notaatiota
+format_fixed <- function(x) {
+  format(x, digits = 4, nsmall = 2, scientific = FALSE, decimal.mark = ",")
+}
+
+fit_comparison <- data.frame(
+  Index = c("Chi-Square (Scaled)", "DF (Scaled)", "p-value (Scaled)", "CFI (Robust)", 
+            "TLI (Robust)", "RMSEA (Robust)", "RMSEA CI Lower (Robust)", 
+            "RMSEA CI Upper (Robust)", "SRMR"),
+  Model1 = sapply(fit1, format_fixed),
+  Model2 = sapply(fit2, format_fixed)
+)
+
+# Tulostetaan taulukko
+print(fit_comparison, row.names = FALSE)
+```
+Timo's answer: (Edit 8.3: Now the model with robust estimators for all the phases and with less decimals for clarity. I still wanted to use this kind of table for variety even though you suggested interchanging cols and rows) Looking at this comparison table between model 1 and model 2, we can see that all the values are moving to the ideal range with model 2, as the complexity increases. Let's look at the difference test between these two models next. 
+
+```{r}
+difference.test<-function(model1,model2){
+d0<-summary(model1, fit.measures=T)$fit[4]
+c0<-summary(model1, fit.measures=T)$fit[9]
+d1<-summary(model2, fit.measures=T)$fit[4]
+c1<-summary(model2, fit.measures=T)$fit[9]
+cd<-((d0 * c0) - (d1 * c1))/(d0 - d1)
+t0<-summary(model1, fit.measures=T)$fit[6]
+t1<-summary(model2, fit.measures=T)$fit[6]
+return(as.numeric((t0*c0-t1*c1)/cd))
+}
+difference.test(sem1,sem2)
+```
+```{r}
+anova(sem1, sem2)
+```
+```{r}
+lavTestLRT(sem1, sem2, method = "satorra.2000")
+```
+
+Timo's answer: Looking at three ways of calculating the scaled chi-squared difference test, we can see that the chi square is going towards the right direction and is significantly better than sem1 (model1). The Satorra-test seems to give a bigger chi square difference, because it is more accurate with robust estimators. *** indicates statistic significance, so when can continue the enhancing of the model with good trust. Let's look at the mod indices next. 
+
+```{r}
+library(dplyr)
+modindices(sem2, standardized = TRUE, sort. = TRUE, maximum.number = 20) %>%
+  filter(op == "~")
+# Listing only the 10 largest ones:
+MI <- modindices(sem2, standardized = TRUE, sort. = TRUE)
+head(MI, n = 10)
+
+# Another way:
+modindices(sem2, standardized = TRUE, sort = TRUE, maximum.number = 10) %>%
+  kable(digits = 3, align = "rclccccc")
+```
+Timo's answer:
+Looking at the indices, there are some overlaps. Byrne suggests taking PA12 to DM5 next into account, because for substantive reasons it makes the most sense of these, even though there are higher values in some other ones (not much though). Let's create a new model that does this.
+
+
+```{r}
+library(lavaan)
+library(semPlot)
+
+# Määritellään SEM-malli
+model3 <- '
+# Factors:
+ RA1 =~ ROLEA1 + ROLEA2 + DEC2
+ RC2 =~ ROLEC1 + ROLEC2
+ WO3 =~ WORK1 + WORK2
+ CC4 =~ CCLIM1 + CCLIM2 + CCLIM3 + CCLIM4
+ DM5 =~ DEC1 + DEC2
+ SS6 =~ SSUP1 + SSUP2 + DEC2
+ PS7 =~ PSUP1 + PSUP2
+ SE8 =~ SELF1 + SELF2 + SELF3
+ ELC9 =~ ELC1 + ELC2 + ELC3 + ELC4 + ELC5
+ EE10 =~ EE1 + EE2 + EE3
+ DP11 =~ DP1 + DP2
+ PA12 =~ PA1 + PA2 + PA3
+
+# Regressions:
+ SE8 ~ DM5 + SS6 + PS7
+ ELC9 ~ DM5
+ EE10 ~ RC2 + WO3 + CC4
+ DP11 ~ RC2 + EE10
+ PA12 ~ RA1 + SE8 + ELC9 + EE10 + DP11
+
+# Post-hoc:
+ DP11 ~ CC4
+ PA12 ~ DM5
+'
+
+# Estimoidaan malli
+sem3 <- sem(model3, data = MBIdata, estimator = "MLM")
+
+# Tulostetaan mallin yhteenveto
+summary(sem3, fit.measures = TRUE, standardized = TRUE)
+
+# Piirretään polkumalli
+semPaths(sem3,
+         style = "lisrel",
+         rotation = 2,
+         sizeLat = 8, 
+         sizeLat2 = 3,
+         sizeMan = 8,
+         sizeMan2 = 2,
+         shapeMan = "rectangle",
+         edge.color = "red")
+```
+
+```{r}
+# Robustit estimaattorit (MLR tai WLSMV, jos data on kategorista)
+sem1 <- sem(model1, data = MBIdata, estimator = "MLR")
+sem2 <- sem(model2, data = MBIdata, estimator = "MLR")
+sem3 <- sem(model3, data = MBIdata, estimator = "MLR")
+
+# Haetaan fit-measurementit robustisti kaikille malleille
+fit1 <- fitMeasures(sem1, c("chisq.scaled", "df.scaled", "pvalue.scaled", "cfi.robust", 
+                             "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", 
+                             "rmsea.ci.upper.robust", "srmr"))
+fit2 <- fitMeasures(sem2, c("chisq.scaled", "df.scaled", "pvalue.scaled", "cfi.robust", 
+                             "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", 
+                             "rmsea.ci.upper.robust", "srmr"))
+fit3 <- fitMeasures(sem3, c("chisq.scaled", "df.scaled", "pvalue.scaled", "cfi.robust", 
+                             "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", 
+                             "rmsea.ci.upper.robust", "srmr"))
+
+# Muotoillaan numerot: vähintään kaksi desimaalia, ei tieteellistä notaatiota
+format_fixed <- function(x) {
+  format(x, digits = 4, nsmall = 2, scientific = FALSE, decimal.mark = ",")
+}
+
+# Luodaan taulukko ja muotoillaan luvut
+fit_comparison <- data.frame(
+  Index = c("Chi-Square (Scaled)", "DF (Scaled)", "p-value (Scaled)", "CFI (Robust)", 
+            "TLI (Robust)", "RMSEA (Robust)", "RMSEA CI Lower (Robust)", 
+            "RMSEA CI Upper (Robust)", "SRMR"),
+  Model1 = sapply(fit1, format_fixed),
+  Model2 = sapply(fit2, format_fixed),
+  Model3 = sapply(fit3, format_fixed)
+)
+
+# Tulostetaan taulukko
+print(fit_comparison, row.names = FALSE)
+
+```
+Timo's answer: (Edit 8.3: Once, again model comparison with robust estimators and less decimals) There's now 3 n.s. parameter estimates. We can also see once again from the comparison table, that all the values are moving closer to the right and ideal ranges. Let's look at the difference test and mod indices next. 
+
+
+```{r}
+anova(sem1, sem2, sem3)
+```
+Timo's answer:
+
+The chi square difference (comparing model3 and model2) is significant (***), so this new model is once again better than the last one. We are moving in the right direction. 
+
+```{r}
+library(dplyr)
+modindices(sem3, standardized = TRUE, sort. = TRUE, maximum.number = 20) %>%
+  filter(op == "~")
+# Listing only the 10 largest ones:
+MI <- modindices(sem3, standardized = TRUE, sort. = TRUE)
+head(MI, n = 10)
+
+# Another way:
+modindices(sem3, standardized = TRUE, sort = TRUE, maximum.number = 10) %>%
+  kable(digits = 3, align = "rclccccc")
+```
+Timo's answer: For some reason I don't see the same mod indices as in the Byrne's book, as there are no mentions of the relationship of F9 and F2, which Byrne suggests is the most appropriate. Using another code (perhaps a more correct one), we see a list that looks better, containing the relationship between ELC9 and RC2. Let's continue with this and make a new model that takes the aforementioned variables into account.
+
+```{r}
+mod3<-modindices(sem3, standardized = TRUE, sort. = TRUE) %>% filter(op == '~')
+kable(head(mod3, n=10), digits = 3, align = "rclccccc")
+```
+```{r}
+library(lavaan)
+library(semPlot)
+
+# Määritellään SEM-malli
+model4 <- '
+# Factors:
+ RA1 =~ ROLEA1 + ROLEA2 + DEC2
+ RC2 =~ ROLEC1 + ROLEC2
+ WO3 =~ WORK1 + WORK2
+ CC4 =~ CCLIM1 + CCLIM2 + CCLIM3 + CCLIM4
+ DM5 =~ DEC1 + DEC2
+ SS6 =~ SSUP1 + SSUP2 + DEC2
+ PS7 =~ PSUP1 + PSUP2
+ SE8 =~ SELF1 + SELF2 + SELF3
+ ELC9 =~ ELC1 + ELC2 + ELC3 + ELC4 + ELC5
+ EE10 =~ EE1 + EE2 + EE3
+ DP11 =~ DP1 + DP2
+ PA12 =~ PA1 + PA2 + PA3
+
+# Regressions:
+ SE8 ~ DM5 + SS6 + PS7
+ ELC9 ~ DM5
+ EE10 ~ RC2 + WO3 + CC4
+ DP11 ~ RC2 + EE10
+ PA12 ~ RA1 + SE8 + ELC9 + EE10 + DP11
+
+# Post-hoc:
+ DP11 ~ CC4
+ PA12 ~ DM5
+ ELC9 ~ RC2
+'
+
+# Estimoidaan malli
+sem4 <- sem(model4, data = MBIdata, estimator = "MLM")
+
+# Tulostetaan mallin yhteenveto
+summary(sem4, fit.measures = TRUE, standardized = TRUE)
+
+# Piirretään polkumalli
+semPaths(sem4,
+         style = "lisrel",
+         rotation = 2,
+         sizeLat = 8, 
+         sizeLat2 = 3,
+         sizeMan = 8,
+         sizeMan2 = 2,
+         shapeMan = "rectangle",
+         edge.color = "red")
+```
+```{r}
+library(lavaan)
+# Robustit estimaattorit (MLM)
+sem1 <- sem(model1, data = MBIdata, estimator = "MLM")
+sem2 <- sem(model2, data = MBIdata, estimator = "MLM")
+sem3 <- sem(model3, data = MBIdata, estimator = "MLM")
+sem4 <- sem(model4, data = MBIdata, estimator = "MLM")
+
+# Haetaan fit-measurementit robustisti kaikille malleille
+fit_indices <- c("chisq.scaled", "df.scaled", "pvalue.scaled", "cfi.robust", 
+                 "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", 
+                 "rmsea.ci.upper.robust", "srmr")
+
+fit1 <- fitMeasures(sem1, fit_indices)
+fit2 <- fitMeasures(sem2, fit_indices)
+fit3 <- fitMeasures(sem3, fit_indices)
+fit4 <- fitMeasures(sem4, fit_indices)
+
+# Muotoillaan numerot: vähintään kaksi desimaalia, ei tieteellistä notaatiota
+format_fixed <- function(x) {
+  format(x, digits = 4, nsmall = 2, scientific = FALSE, decimal.mark = ",")
+}
+
+# Luodaan taulukko ja muotoillaan luvut
+fit_comparison <- data.frame(
+  Index = c("Chi-Square (Scaled)", "DF (Scaled)", "p-value (Scaled)", "CFI (Robust)", 
+            "TLI (Robust)", "RMSEA (Robust)", "RMSEA CI Lower (Robust)", 
+            "RMSEA CI Upper (Robust)", "SRMR"),
+  Model1 = sapply(fit1, format_fixed),
+  Model2 = sapply(fit2, format_fixed),
+  Model3 = sapply(fit3, format_fixed),
+  Model4 = sapply(fit4, format_fixed)
+)
+
+# Tulostetaan taulukko
+print(fit_comparison, row.names = FALSE)
+
+```
+```{r}
+anova(sem1, sem2, sem3, sem4)
+```
+```{r}
+mod4<-modindices(sem4, standardized = TRUE, sort. = TRUE) %>% filter(op == '~')
+kable(head(mod4, n=10), digits = 3, align = "rclccccc")
+```
+Timo’s answer: All the tables and values in CFI, TLI, RMSEA and SRMR show that this model outshines the previous one. Chi-squared difference test claims that the difference is statistically significant, and chi square now stands at 1356. It is moving closer to zero, which is a good sign. We can see that the negative residual variance of EE10-factor is still a problem. From mod indices we can see that there are several suggestions on what to do next, but let’s start from the top of the list and take ELC9 and SE8 for the next model.
+```{r}
+# Creating the SEM-model
+model5 <- '
+# Factors:
+ RA1 =~ ROLEA1 + ROLEA2 + DEC2
+ RC2 =~ ROLEC1 + ROLEC2
+ WO3 =~ WORK1 + WORK2
+ CC4 =~ CCLIM1 + CCLIM2 + CCLIM3 + CCLIM4
+ DM5 =~ DEC1 + DEC2
+ SS6 =~ SSUP1 + SSUP2 + DEC2
+ PS7 =~ PSUP1 + PSUP2
+ SE8 =~ SELF1 + SELF2 + SELF3
+ ELC9 =~ ELC1 + ELC2 + ELC3 + ELC4 + ELC5
+ EE10 =~ EE1 + EE2 + EE3
+ DP11 =~ DP1 + DP2
+ PA12 =~ PA1 + PA2 + PA3
+
+# Regressions:
+ SE8 ~ DM5 + SS6 + PS7
+ ELC9 ~ DM5
+ EE10 ~ RC2 + WO3 + CC4
+ DP11 ~ RC2 + EE10
+ PA12 ~ RA1 + SE8 + ELC9 + EE10 + DP11
+
+# Post-hoc:
+ DP11 ~ CC4
+ PA12 ~ DM5
+ ELC9 ~ RC2
+ ELC9 ~ SE8
+'
+
+# Estimating the model
+sem5 <- sem(model5, data = MBIdata, estimator = "MLM")
+
+# Printing the model
+summary(sem5, fit.measures = TRUE, standardized = TRUE)
+
+# Drawing a pathmodel
+semPaths(sem5,
+         style = "lisrel",
+         rotation = 2,
+         sizeLat = 8, 
+         sizeLat2 = 3,
+         sizeMan = 8,
+         sizeMan2 = 2,
+         shapeMan = "rectangle",
+         edge.color = "red")
+```
+```{r}
+# Robustit estimaattorit (MLM)
+sem1 <- sem(model1, data = MBIdata, estimator = "MLM")
+sem2 <- sem(model2, data = MBIdata, estimator = "MLM")
+sem3 <- sem(model3, data = MBIdata, estimator = "MLM")
+sem4 <- sem(model4, data = MBIdata, estimator = "MLM")
+sem5 <- sem(model5, data = MBIdata, estimator = "MLM")
+
+# Haetaan fit-measurementit robustisti kaikille malleille
+fit_indices <- c("chisq.scaled", "df.scaled", "pvalue.scaled", "cfi.robust", 
+                 "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", 
+                 "rmsea.ci.upper.robust", "srmr")
+
+fit1 <- fitMeasures(sem1, fit_indices)
+fit2 <- fitMeasures(sem2, fit_indices)
+fit3 <- fitMeasures(sem3, fit_indices)
+fit4 <- fitMeasures(sem4, fit_indices)
+fit5 <- fitMeasures(sem5, fit_indices)
+
+# Muotoillaan numerot: vähintään kaksi desimaalia, ei tieteellistä notaatiota
+format_fixed <- function(x) {
+  format(x, digits = 4, nsmall = 2, scientific = FALSE, decimal.mark = ",")
+}
+
+# Luodaan taulukko ja muotoillaan luvut
+fit_comparison <- data.frame(
+  Index = c("Chi-Square (Scaled)", "DF (Scaled)", "p-value (Scaled)", "CFI (Robust)", 
+            "TLI (Robust)", "RMSEA (Robust)", "RMSEA CI Lower (Robust)", 
+            "RMSEA CI Upper (Robust)", "SRMR"),
+  Model1 = sapply(fit1, format_fixed),
+  Model2 = sapply(fit2, format_fixed),
+  Model3 = sapply(fit3, format_fixed),
+  Model4 = sapply(fit4, format_fixed),
+  Model5 = sapply(fit5, format_fixed)
+)
+
+# Tulostetaan taulukko
+print(fit_comparison, row.names = FALSE)
+
+```
+```{r}
+anova(sem1, sem2, sem3, sem4, sem5)
+```
+```{r}
+mod5<-modindices(sem5, standardized = TRUE, sort. = TRUE) %>% filter(op == '~')
+kable(head(mod5, n=10), digits = 3, align = "rclccccc")
+```
+
+Timo’s answer: Once again the chi square difference is similar when going forward, now it is 26.061 compared to the model 4, still statistically significant. It could perhaps be more efficient to just compare the newest model with the last model, but it is useful to see the progress starting from the beginning, so we see what has happened in every phase of the research. All the values look better than with the last model. We should now adjust the EE10 factor, as the negative 54 loading still persists. Mod indices show that we could address the relationship between EE10 and SE8, their MI = 30.098 which is quite high. Let’s try that next.
+
+
+```{r}
+# Creating the SEM-model
+model6 <- '
+# Factors:
+ RA1 =~ ROLEA1 + ROLEA2 + DEC2
+ RC2 =~ ROLEC1 + ROLEC2
+ WO3 =~ WORK1 + WORK2
+ CC4 =~ CCLIM1 + CCLIM2 + CCLIM3 + CCLIM4
+ DM5 =~ DEC1 + DEC2
+ SS6 =~ SSUP1 + SSUP2 + DEC2
+ PS7 =~ PSUP1 + PSUP2
+ SE8 =~ SELF1 + SELF2 + SELF3
+ ELC9 =~ ELC1 + ELC2 + ELC3 + ELC4 + ELC5
+ EE10 =~ EE1 + EE2 + EE3
+ DP11 =~ DP1 + DP2
+ PA12 =~ PA1 + PA2 + PA3
+
+# Regressions:
+ SE8 ~ DM5 + SS6 + PS7
+ ELC9 ~ DM5
+ EE10 ~ RC2 + WO3 + CC4
+ DP11 ~ RC2 + EE10
+ PA12 ~ RA1 + SE8 + ELC9 + EE10 + DP11
+
+# Post-hoc:
+ DP11 ~ CC4
+ PA12 ~ DM5
+ ELC9 ~ RC2
+ ELC9 ~ SE8
+ EE10 ~ SE8
+'
+
+# Estimating the model
+sem6 <- sem(model6, data = MBIdata, estimator = "MLM")
+
+# Printing the model
+summary(sem6, fit.measures = TRUE, standardized = TRUE)
+
+# Drawing a pathmodel
+semPaths(sem6,
+         style = "lisrel",
+         rotation = 2,
+         sizeLat = 8, 
+         sizeLat2 = 3,
+         sizeMan = 8,
+         sizeMan2 = 2,
+         shapeMan = "rectangle",
+         edge.color = "red")
+
+```
+
+```{r}
+# Robustit estimaattorit (MLM)
+sem1 <- sem(model1, data = MBIdata, estimator = "MLM")
+sem2 <- sem(model2, data = MBIdata, estimator = "MLM")
+sem3 <- sem(model3, data = MBIdata, estimator = "MLM")
+sem4 <- sem(model4, data = MBIdata, estimator = "MLM")
+sem5 <- sem(model5, data = MBIdata, estimator = "MLM")
+sem6 <- sem(model6, data = MBIdata, estimator = "MLM")
+
+# Haetaan fit-measurementit robustisti kaikille malleille
+fit_indices <- c("chisq.scaled", "df.scaled", "pvalue.scaled", "cfi.robust", 
+                 "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", 
+                 "rmsea.ci.upper.robust", "srmr")
+
+fit1 <- fitMeasures(sem1, fit_indices)
+fit2 <- fitMeasures(sem2, fit_indices)
+fit3 <- fitMeasures(sem3, fit_indices)
+fit4 <- fitMeasures(sem4, fit_indices)
+fit5 <- fitMeasures(sem5, fit_indices)
+fit6 <- fitMeasures(sem6, fit_indices)
+
+# Muotoillaan numerot: vähintään kaksi desimaalia, ei tieteellistä notaatiota
+format_fixed <- function(x) {
+  format(x, digits = 4, nsmall = 2, scientific = FALSE, decimal.mark = ",")
+}
+
+# Luodaan taulukko ja muotoillaan luvut
+fit_comparison <- data.frame(
+  Index = c("Chi-Square (Scaled)", "DF (Scaled)", "p-value (Scaled)", "CFI (Robust)", 
+            "TLI (Robust)", "RMSEA (Robust)", "RMSEA CI Lower (Robust)", 
+            "RMSEA CI Upper (Robust)", "SRMR"),
+  Model1 = sapply(fit1, format_fixed),
+  Model2 = sapply(fit2, format_fixed),
+  Model3 = sapply(fit3, format_fixed),
+  Model4 = sapply(fit4, format_fixed),
+  Model5 = sapply(fit5, format_fixed),
+  Model6 = sapply(fit6, format_fixed)
+)
+
+# Tulostetaan taulukko
+print(fit_comparison, row.names = FALSE)
+
+```
+
+```{r}
+anova(sem1, sem2, sem3, sem4, sem5, sem6)
+```
+
+```{r}
+mod6<-modindices(sem6, standardized = TRUE, sort. = TRUE) %>% filter(op == '~')
+kable(head(mod6, n=10), digits = 3, align = "rclccccc")
+```
+
+Timo’s answer: (Edit 8.3: Mentioning of the n.s. parameters and the idea of removing them) We are moving forward and getting once again better values in almost
+everywhere. Chi square difference is still significant and the difference is now even higher than with the last models (28.645). From the fit comparison table we can see that CFI and TLI are moving closer to 1.0 and RMSEA and SRMR closer to 0, which gives us even more confidence to pursue with our chosen path. From the indices we can see some suggestions, but we decide to address the relationship between PA12 and RC2 factors due to substantive reasons. There's also two n.s. parameters that we should remove, SE8 with PS7 and PA12 with EE1. Let’s create the next and the final model.
+
+
+
+```{r}
+# Creating the SEM-model
+model7 <- '
+# Factors:
+ RA1 =~ ROLEA1 + ROLEA2 + DEC2
+ RC2 =~ ROLEC1 + ROLEC2
+ WO3 =~ WORK1 + WORK2
+ CC4 =~ CCLIM1 + CCLIM2 + CCLIM3 + CCLIM4
+ DM5 =~ DEC1 + DEC2
+ SS6 =~ SSUP1 + SSUP2 + DEC2
+ PS7 =~ PSUP1 + PSUP2
+ SE8 =~ SELF1 + SELF2 + SELF3
+ ELC9 =~ ELC1 + ELC2 + ELC3 + ELC4 + ELC5
+ EE10 =~ EE1 + EE2 + EE3
+ DP11 =~ DP1 + DP2
+ PA12 =~ PA1 + PA2 + PA3
+
+# Regressions:
+ SE8 ~ DM5 + SS6 
+ ELC9 ~ DM5
+ EE10 ~ RC2 + WO3 + CC4
+ DP11 ~ RC2 + EE10
+ PA12 ~ SE8 + ELC9 + EE10 + DP11
+
+# Post-hoc:
+ DP11 ~ CC4
+ PA12 ~ DM5
+ ELC9 ~ RC2
+ ELC9 ~ SE8
+ EE10 ~ SE8
+ PA12 ~ RC2
+'
+
+# Estimating the model
+sem7 <- sem(model7, data = MBIdata, estimator = "MLM")
+
+# Printing the model
+summary(sem7, fit.measures = TRUE, standardized = TRUE)
+
+# Drawing a pathmodel
+semPaths(sem7,
+         style = "lisrel",
+         rotation = 2,
+         sizeLat = 8, 
+         sizeLat2 = 3,
+         sizeMan = 8,
+         sizeMan2 = 2,
+         shapeMan = "rectangle",
+         edge.color = "red")
+
+```
+
+```{r}
+# Robustit estimaattorit (MLM)
+sem1 <- sem(model1, data = MBIdata, estimator = "MLM")
+sem2 <- sem(model2, data = MBIdata, estimator = "MLM")
+sem3 <- sem(model3, data = MBIdata, estimator = "MLM")
+sem4 <- sem(model4, data = MBIdata, estimator = "MLM")
+sem5 <- sem(model5, data = MBIdata, estimator = "MLM")
+sem6 <- sem(model6, data = MBIdata, estimator = "MLM")
+sem7 <- sem(model7, data = MBIdata, estimator = "MLM")
+
+# Haetaan fit-measurementit robustisti kaikille malleille
+fit_indices <- c("chisq.scaled", "df.scaled", "pvalue.scaled", "cfi.robust", 
+                 "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", 
+                 "rmsea.ci.upper.robust", "srmr")
+
+fit1 <- fitMeasures(sem1, fit_indices)
+fit2 <- fitMeasures(sem2, fit_indices)
+fit3 <- fitMeasures(sem3, fit_indices)
+fit4 <- fitMeasures(sem4, fit_indices)
+fit5 <- fitMeasures(sem5, fit_indices)
+fit6 <- fitMeasures(sem6, fit_indices)
+fit7 <- fitMeasures(sem7, fit_indices)
+
+# Muotoillaan numerot: vähintään kaksi desimaalia, ei tieteellistä notaatiota
+format_fixed <- function(x) {
+  format(x, digits = 4, nsmall = 2, scientific = FALSE, decimal.mark = ",")
+}
+
+# Luodaan taulukko ja muotoillaan luvut
+fit_comparison <- data.frame(
+  Index = c("Chi-Square (Scaled)", "DF (Scaled)", "p-value (Scaled)", "CFI (Robust)", 
+            "TLI (Robust)", "RMSEA (Robust)", "RMSEA CI Lower (Robust)", 
+            "RMSEA CI Upper (Robust)", "SRMR"),
+  Model1 = sapply(fit1, format_fixed),
+  Model2 = sapply(fit2, format_fixed),
+  Model3 = sapply(fit3, format_fixed),
+  Model4 = sapply(fit4, format_fixed),
+  Model5 = sapply(fit5, format_fixed),
+  Model6 = sapply(fit6, format_fixed),
+  Model7 = sapply(fit7, format_fixed)
+)
+
+# Tulostetaan taulukko
+print(fit_comparison, row.names = FALSE)
+
+```
+
+```{r}
+anova(sem1, sem2, sem3, sem4, sem5, sem6, sem7)
+```
+
+Timo’s answer: (Edit 8.3: removed the F8 on F7 and F12 on F1 as suggested by Byrne and ending up with 423 degrees of freedom) Overall this fit is clearly the best one (despite complexity). CFI is 0.958, TLI is 0.951. They are close to 1.00, which is very good. RMSEA 0.039 and SRMR 0.039 which both fill the <0.05 requirement of good fit. The chi square difference isn’t as big with the previous model, but it is still statistically significant, as are all the estimated parameters. There are no n.s. parameters anymore. We can be happy with this one and finish the study with some graphical models.
+
+
+## Exercise 4.3
+
+Draw the graph of the final model and present its fit indices and the essential, standardized parameter estimates. **Pay attention to the factor correlations.**
+
+Compare the initial and final graphs and make sure that you understand the whole modelling process and the final conclusions.
+
+```{r}
+mod7<-modindices(sem7, standardized = TRUE, sort. = TRUE) %>% filter(op == '~')
+kable(head(mod7, n=10), digits = 3, align = "rclccccc")
+
+
+
+
+# Piirretään sem7 ja sem1 vierekkäin
+par(mfrow = c(1, 2))  # Asetetaan näkymä kahdelle vierekkäiselle piirrokselle
+
+# Piirretään sem7
+semPaths(sem7,
+         style = "lisrel",
+         rotation = 2,
+         sizeLat = 8, 
+         sizeLat2 = 3,
+         sizeMan = 8,
+         sizeMan2 = 2,
+         shapeMan = "rectangle",
+         edge.color = "red")
+
+# Piirretään sem1
+semPaths(sem1,
+         style = "lisrel",
+         rotation = 2,
+         sizeLat = 8, 
+         sizeLat2 = 3,
+         sizeMan = 8,
+         sizeMan2 = 2,
+         shapeMan = "rectangle",
+         edge.color = "blue")
+
+# Palautetaan piirroksen asettelu oletukseen
+par(mfrow = c(1, 1))
+
+```
+```{r}
+semPaths(
+  sem7, 
+  what = "path",        
+  whatLabels = "par",   
+  layout = "spring",      
+  structural = TRUE,    
+  style = "lisrel",     
+  rotation = 2,         
+  sizeLat = 8,          
+  sizeMan = 6,          
+  edge.color = "black", 
+  nCharNodes = 6,       
+  residuals = TRUE,     
+  intercepts = FALSE,   
+  curveAdjacent = TRUE, 
+  exoCov = TRUE         
+)
+```
+
+Conclusion: (Edit 8.3: I put the initial model and model 7 now side by side for easier comparison) Comparing the initial model and the final 7 model with all the regressions, we can see that it is not enormously more complicated than the initial model, yet the fit with the data and the theory is much better. We can see for instance that “Decision-making” correlates with “Personal Accomplishment” and “Role ambiguity” correlates with the latter. “Decision-making” has a strong impact on “Self-esteem” and “Personal Accomplishment” which entails that a teacher that has the ability to decide and lead his or her own work has a better self-esteem. Some interesting negative correlations with “Classroom climate” are “Depersonalization” (-0.94) and “Emotional Exhaustion” (-0.54) which probably signal that worse or “lesser” classroom climate lead to heightened emotional exhaustion and depersonalization. Work overload also strongly predicts stark emotional exhaustion with the correlation of 1.32 and “Superior Support” predicts better “Decision-making” (0.64).
