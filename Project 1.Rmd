@@ -1,0 +1,247 @@
+---
+title: "COS-D419 Factor Analysis and Structural Equation Models 2025, Assignment 1"
+author: "Timo Rantama"
+date: "`r Sys.Date()`"
+output:
+  word_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# About this course
+
+There is no exam, as this will be learning by doing and practicing. The course grade is based on submitted reports (typically 10--20 pages) of documented solutions of the assignments in the Moodle according to the weekly deadlines.
+
+The idea is to work with the assignments independently, but share the solutions with other participants, so we can discuss them together and learn more from each other. Active presence in the class and in Moodle is much appreciated. It is OK to work together, as long as everybody writes their own reports. Reading other students' reports is fine and recommended.
+
+Errors and mistakes are an important part of learning. Do not waste your time being afraid of making errors - just do your best. It is essential that you try, otherwise you will not learn. Feel free to ask questions in the class or in the Moodle (but not in the email).
+
+Use RStudio and create a new Project, where you work with the assignments and data files. Use R Markdown for a good reproducibility.
+
+Originally, the course used to be focused on Mplus but since 2017 R has taken over. I recommend everyone to use RStudio and R Markdown, and to knit the reports to PDF.
+
+
+# Basics of Exploratory Factor Analysis and Linear Regression
+
+I will assume that you are already familiar with the basics of Linear Regression and Exploratory Factor Analysis (EFA). (For a quick intro to the EFA, see Chapter 15 of the special version of the MABS textbook, available in Moodle.)
+
+Below, you will find some basic R code for using both of these methods. From Assignment 2 onwards, we will focus on the Confirmatory Factor Analysis (CFA), which will later lead us to the Structural Equation Models (SEM), that is, a sort of combination of CFA and linear regression, practiced with latent variables (aka factors). 
+
+## Start and get data
+
+The data set that we use only in the Assignment 1, is a famous demo data used in the statistical computing environment Survo (www.survo.fi), authored by professor of Statistics, Seppo Mustonen as his lifework with computers that started already in the 1960s and still continues (Seppo was retired in the year 2000). I had the honor of being one of his students and research assistants.
+
+The data includes the 48 world's best athletes of decathlon in 1973, their individual scores and the height and weight of those athletes.
+
+**Stop for a minute to think about the phenomenon:** the physical fitness of a human-being. What kind of dimensions might the physical fitness include, what do you think? The first ones you might think about may include at least SPEED and POWER (I will use those in my example code below). But, how about other dimensions of physical fitness? What might they be?
+
+Here we think that those dimensions (SPEED, POWER, etc.) represent latent variables (factors) that cannot be measured directly. In this example, they are measured by those 10 decathlon sports, the scores of which are included in the data set.
+
+Let us proceed!
+
+```{r}
+# load the libraries (install the packages first!)
+library(tidyverse) # install.packages("tidyverse")
+library(corrplot) # install.packages("corrplot")
+library(psych) # install.packages("psych")
+library(GGally) # install.packages("GGally")
+
+# read the data from the Survo website:
+deca <- read.table("https://survo.fi/data/Decathlon.txt", header = TRUE, sep = '\t')
+
+# browse the data:
+View(deca)
+# (as you can see, the names are shortened to max 8 characters)
+
+# check the structure of the data:
+str(deca)
+
+# or, alternatively, using the tidyverse tools:
+glimpse(deca)
+
+# visualize the 1st day sports with a scatterplot:
+deca %>% select(Run100m:Run400m) %>% ggpairs()
+
+# visualize the 2nd day sports with a scatterplot:
+deca %>% select(Hurdles:Run1500m) %>% ggpairs()
+
+# visualize the scatterplot of Height and Weight:
+deca %>% ggplot(aes(x = Height, y = Weight)) +
+  geom_point()
+
+# check the (visual) correlation matrix of all the numeric variables:
+# (here we use the `pipe`, an essential part of the tidyverse style of R)
+deca %>% select(-Name) %>% cor() %>% corrplot()
+
+# another variation (see the help page of corrplot() for more arguments)
+deca %>% select(-Name) %>% cor() %>% 
+  corrplot(method = 'number', number.cex = 0.7, number.digits = 1)
+
+```
+
+## Exploratory Factor Analysis
+
+Run Exploratory Factor Analysis of the 10 scores variables with different number of factors (`nfactors`). If you thought about the number of the dimensions above, that should give you a good starting point - but try different variations, anyway.
+
+Try to interpret the (rotated) factor solutions. **What do you think is the best number of factors and why?**
+
+Draw your best factor model (manually), take a photo of it and attach it in your report (or submit it as a separate graphics file, e.g., JPG or PNG).
+
+```{r}
+# Exploratory Factor Analysis using only the 10 scores variables:
+# (We will use only the Maximum Likelihood estimation and Varimax rotation here)
+fadeca <- fa(deca %>% select(Run100m:Run1500m), nfactors=3, fm="ml", 
+             rotate = "varimax", scores = "regression")
+
+# Draw a diagram showing the factors and the items with arrows and factor loadings:
+fa.diagram(fadeca, cut = 0, main = "Factor Analysis, orthogonal rotation")
+
+# Check the factor matrix (especially factor loadings and communalities, column h2):
+print(fadeca, digits = 2, sort = TRUE)
+
+# Save the factor scores as a new data set, copy the athlete names from the original set,
+# and rename the factor score variables according to the interpretation:
+scores <- as.data.frame(fadeca$scores) %>%
+  mutate(Name = deca$Name) %>%
+  rename(FINESSE = ML1, SPEED = ML2, POWER = ML3)
+
+# Save the factor scores (by regression method) as new variables in the original data set:
+decaNEW <- left_join(deca, scores)
+
+```
+
+## Linear Regression
+
+Practice linear regression e.g. with the Weight and Height variables and the factor scores.
+
+Draw the regression model (manually), take a photo of it and attach it in your report (or submit it as a separate graphics file, e.g., JPG or PNG).
+
+```{r}
+decaNEW %>%
+  ggplot(aes(x = POWER)) +
+  geom_histogram(bins = 7)
+
+decaNEW %>%
+  ggplot(aes(x = SPEED)) +
+  geom_histogram(bins = 7)
+
+decaNEW %>%
+  ggplot(aes(x = FINESSE)) +
+  geom_histogram(bins = 7)
+
+# Take care of the overlapping text labels properly:
+# (the default geom_text() with check_overlap = TRUE is far from perfect)
+library(ggrepel) # install.packages("ggrepel")
+decaNEW %>%
+  ggplot(aes(y = POWER, x = SPEED, label = Name)) +
+  geom_point() + geom_text_repel()
+
+decaNEW %>%
+  ggplot(aes(y = POWER, x = Weight)) +
+  geom_point() + geom_smooth(method = "lm")
+decaNEW %>%
+  ggplot(aes(y = FINESSE, x = Weight)) +
+  geom_point() + geom_smooth(method = "lm")
+decaNEW %>%
+  ggplot(aes(y = POWER, x = FINESSE)) +
+  geom_point() + geom_smooth(method = "lm")
+
+lmdeca <- lm(POWER ~ Weight, data = decaNEW)
+summary(lmdeca)
+library(ggfortify) # install.packages("ggfortify")
+autoplot(lmdeca)
+```
+
+Continue with different regression models, for example:
+
+```{r}
+lmdeca <- lm(Points ~ POWER + SPEED, data = decaNEW)
+summary(lmdeca)
+library(ggfortify)
+autoplot(lmdeca)
+lmdeca <- lm(Points ~ SPEED + FINESSE, data = decaNEW)
+summary(lmdeca)
+library(ggfortify)
+autoplot(lmdeca)
+lmdeca <- lm(Points ~ POWER + FINESSE, data = decaNEW)
+summary(lmdeca)
+library(ggfortify)
+autoplot(lmdeca)
+```
+
+**Additional experiment using the original Points and the 10 score variables:**
+
+```{r}
+# this should be a trivial model, as Points is the sum of the 10 score variables:
+lmdeca <- lm(Points ~ Run100m + Longjump + Shotput + Hijump + Run400m +
+               Hurdles + Discus + Polevlt + Javelin + Run1500m, data = decaNEW)
+
+# surprise! what is wrong here? can you spot the problem from the diagnostic plots?
+# look at the residuals and their statistics, too!
+summary(lmdeca)
+library(ggfortify)
+autoplot(lmdeca)
+
+# fix the problem by computing the sum of the 10 score variables by yourself:
+deca2 <- decaNEW %>%
+  mutate(SUM = rowSums(across(Run100m:Run1500m)),
+         diff = Points - SUM)
+
+# check the difference (diff) between Points and SUM!
+View(deca2) 
+
+# how about now?
+lmdeca <- lm(SUM ~ Run100m + Longjump + Shotput + Hijump + Run400m +
+               Hurdles + Discus + Polevlt + Javelin + Run1500m, data = deca2)
+summary(lmdeca)
+
+```
+
+**GOOD JOB!!!**
+
+# Bonus exercise:
+
+We will start using the lavaan package now, trying first EFA with it 
+(the function efa() was added in lavaan quite recently):
+
+```{r}
+library(dplyr)
+deca10 <- deca %>% select(Run100m:Run1500m)
+
+library(lavaan) # install.packages("lavaan")
+
+# try with 5 factors (although it is obviously too much from 10 items):
+EFAdeca <- efa(data = deca10, nfactors = 5, rotation = "varimax")
+summary(EFAdeca, cutoff = 0)
+```
+
+Compare the results to those that you got with fa() earlier.
+
+Then, proceed to the CFA!
+
+Check the lavaan tutorial page at https://lavaan.ugent.be/tutorial/cfa.html
+and estimate a CFA model of the physical fitness using the decathlon data.
+
+There is a ready-made CFA model below, but you can as well use your own (best?) model as the basis.
+
+Note: Use the option standardized = TRUE in the summary() function.
+
+```{r}
+
+CFAmodel <- '
+  POWER =~ Shotput + Discus 
+  SPEED =~ Run100m + Run400m 
+  FINESSE =~ Hurdles + Longjump
+  '
+
+CFAdeca <- cfa(CFAmodel, data = deca)
+
+summary(CFAdeca, fit.measures = TRUE, standardized = TRUE)
+
+```
+
+Compare the results between EFA and CFA.
+
