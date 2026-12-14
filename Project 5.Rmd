@@ -1,0 +1,946 @@
+---
+title: "COS-D419 Factor Analysis and Structural Equation Models 2025, Assignment 5"
+author: "Timo Rantama"
+date: "`r Sys.Date()`"
+output:
+  word_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# CFA invariance & teacher burnout
+
+## Exercise 5.1
+
+Specify and estimate the initial baseline models for the two groups. 
+
+Present a brief summary of the model fit and make the first step of the modification by including **(exceptionally, at the same time!)** all the four parameters known to be required for improving the model fit of both models.
+
+Fine-tune the models step by step following the guidelines given in the lecture material, i.e., implement the modifications **(as usually, one change at a time)** testing and studying each step. 
+
+Present the final baseline models of each group and draw the graphs.
+
+### Read in the data set:
+
+Start by downloading the **two data files** from Moodle to your Project folder!
+
+```{r}
+library(tidyverse)
+library(readr)
+
+MBIelm <- read_csv("MBIELM1.CSV", show_col_types = FALSE) 
+glimpse(MBIelm)
+
+MBIsec <- read_csv("MBISEC1.CSV", show_col_types = FALSE) 
+glimpse(MBIsec)
+```
+
+### Explore the data (always do that!):
+
+```{r}
+library(psych)
+library(dplyr)
+library(knitr)
+library(tidyr)
+library(corrplot)
+library(ggplot2)
+# basic statistics:
+library(psych)
+describe(MBIelm)
+describe(MBIsec)
+MBIelm %>% cor() %>% corrplot()
+MBIsec %>% cor() %>% corrplot()
+# histograms:
+MBIelm %>% 
+  pivot_longer(cols = everything()) %>%
+  ggplot(aes(x = value)) + 
+  geom_histogram(binwidth = 1) +
+  facet_wrap(~name, nrow = 6, ncol = 6) +
+  ggtitle("Elementary Teachers") +  # Heading
+  theme_minimal()
+
+MBIsec %>% 
+  pivot_longer(cols = everything()) %>%
+  ggplot(aes(x = value)) + 
+  geom_histogram(binwidth = 1) +
+  facet_wrap(~name, nrow = 6, ncol = 6) +
+  ggtitle("Secondary teachers") +  # Heading
+  theme_minimal()
+
+# correlation matrix:
+MBIelm %>% cor() %>% round(digits = 2)
+MBIsec %>% cor() %>% round(digits = 2)
+
+# QQ plots
+MBIelm %>%
+pivot_longer(cols = everything(), names_to = "Variable", values_to = "Value") %>%
+ggplot(aes(sample = Value)) +
+stat_qq() + stat_qq_line() +
+facet_wrap(~ Variable, scales = "free") +
+theme_minimal() +
+labs(title = "QQ Plots for Normality Check, Elementary teachers")
+MBIsec %>%
+pivot_longer(cols = everything(), names_to = "Variable", values_to = "Value") %>%
+ggplot(aes(sample = Value)) +
+stat_qq() + stat_qq_line() +
+facet_wrap(~ Variable, scales = "free") +
+theme_minimal() +
+labs(title = "QQ Plots for Normality Check, Secondary teachers")
+
+#correlation heatmap
+corrplot(cor(MBIelm, use = "pairwise.complete.obs"), 
+         method = "color",
+         order = "hclust",
+         tl.cex=.5,
+         type = "lower", 
+         title = "Correlation Heatmap of Elementary teachers")  # Otsikko
+corrplot(cor(MBIelm, use = "pairwise.complete.obs"), 
+         method = "color", 
+         type = "lower",
+         order = "hclust",
+         tl.cex=.5,
+         title = "Correlation Heatmap of Secondary teachers")  # Otsikko
+```
+
+### Define and estimate the initial baseline models:
+
+Complete the model definition first (see Assignment 3).
+
+```{r}
+library(lavaan)
+
+# Define a CFA model using the lavaan (Latent Variable Analysis) syntax:
+# see https://lavaan.ugent.be/tutorial/syntax1.html
+
+# CFA model for the burnout, the baseline model:
+# EE: EmotionalExhaustion
+# DP: Depersonalization
+# PA: PersonalAccomplishment
+
+BLmodel <- '
+    EE =~ ITEM1 + ITEM2 + ITEM3 + ITEM6 + ITEM8 + ITEM13 + ITEM14 + ITEM16 + ITEM20
+    DP =~ ITEM5 + ITEM10 + ITEM11 + ITEM15 + ITEM22 
+    PA =~ ITEM4 + ITEM7 + ITEM9 + ITEM12 + ITEM17 + ITEM18 + ITEM19 + ITEM21 
+'
+
+
+```
+
+The initial baseline model (BLmodel above) is the same for both groups, but the data sets are of course different. 
+
+Now, begin by estimating the model **separately for both groups**. 
+
+Then follow the instructions above (Exercise 5.1) until you have the final baseline models for each group.
+
+**This time I will give you much more detailed instructions, as you will see...**
+
+```{r}
+# (copy and modify your earlier R codes)
+
+# note: you should use the good old cfa() function here, as this is CFA, not full SEM
+
+# so, two cfa()s here (same model, but different data):
+# Use a robust (MLM) estimator:
+cfa1elm <- cfa(BLmodel, data = MBIelm, estimator = "MLM")
+
+# Numerical summary of the model:
+summary(cfa1elm, fit.measures = TRUE, standardized = TRUE)
+
+
+# Use a robust (MLM) estimator:
+cfa1sec <- cfa(BLmodel, data = MBIsec, estimator = "MLM")
+
+# Numerical summary of the model:
+summary(cfa1sec, fit.measures = TRUE, standardized = TRUE)
+
+
+#Comparison of the two data sets:
+
+fit_elm <- fitMeasures(cfa1elm, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+fit_sec <- fitMeasures(cfa1sec, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+Elm <- as.data.frame(t(fit_elm))
+Sec <- as.data.frame(t(fit_sec))
+colnames(Elm) <- colnames(Sec) <- c("Chisq", "CFI", "TLI", "RMSEA", "CI lower", "CI upper")
+fit_table <- rbind(Elm, Sec)
+rownames(fit_table) <- c("Elm", "Sec")
+kable(fit_table, digits = 3, align = "lcccc", booktabs = TRUE,
+             caption = "Comparison of fit indices between Elementary and Secondary Teacher data")
+
+kable(head(modindices(cfa1elm, standardized = TRUE, sort. = TRUE)), digits = 3, align = "rclccccc")
+
+
+kable(head(modindices(cfa1sec, standardized = TRUE, sort. = TRUE)), digits = 3, align = "rclccccc")
+```
+
+Then, the first four modifications (exceptionally all at the same time):
+
+```{r}
+# here is a suggestion to use the paste() function for implementing
+# the first four modifications, exceptionally all at the same time:
+# (of course, you may always re-write the whole model if you want!)
+
+# here is a suggestion to use the paste() function for implementing
+# the first four modifications, exceptionally all at the same time:
+# (of course, you may always re-write the whole model if you want!)
+
+first4mods <- '
+# first four modifications (common to the groups):
+EE =~ ITEM12
+ITEM6 ~~ ITEM16
+ITEM10 ~~ ITEM11
+ITEM1 ~~ ITEM2
+'
+
+BLmodelelm <- paste(BLmodel, first4mods, sep = "\n  ")
+
+# and as they are (still) equal to both groups, we may just copy the whole model:
+
+BLmodelsec <- BLmodelelm
+
+
+```
+
+Then continue fitting and modifying both two models separately, one step at a time (from now on, the two models can be different from each other: the principle of *Partial Measurement Invariance* lets them to differ while still making it possible to continue with multigroup analyses.
+
+**Just follow Byrne's ideas here. Do not implement any additional modifications.**
+
+Elementary school teachers:
+
+
+```{r}
+# perhaps first work through the elm group, then the sec group - your decision!
+
+# (copy and modify your earlier R codes)
+library(lavaan)
+cfa2elm <- cfa(BLmodelelm, data = MBIelm, estimator = "MLM")
+#Checking the modification index
+# Use a robust (MLM) estimator:
+cfa2elm <- cfa(BLmodelelm, data = MBIelm, estimator = "MLM")
+
+# Numerical summary of the model:
+summary(cfa2elm, fit.measures = TRUE, standardized = TRUE)
+elmfitindeces<-summary(cfa2elm, fit.measures=T)$fit[c(4,6,5,21,22,42,47)]
+kable(t(elmfitindeces), digits=3, align = "rcccccc")
+kable(head(modindices(cfa2elm, standardized = TRUE, sort. = TRUE)), digits = 3, align = "rclccccc")
+
+fit_elm <- fitMeasures(cfa1elm, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+fit_sec <- fitMeasures(cfa2elm, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+Elm1 <- as.data.frame(t(fit_elm))
+Elm2 <- as.data.frame(t(fit_sec))
+colnames(Elm1) <- colnames(Elm2) <- c("Chisq", "CFI", "TLI", "RMSEA", "CI lower", "CI upper")
+fit_table <- rbind(Elm1, Elm2)
+rownames(fit_table) <- c("Elm1", "Elm2")
+kable(fit_table, digits = 3, align = "lcccc", booktabs = TRUE,
+             caption = "Comparison of fit indices between Elementary teacher models")
+
+
+
+```
+
+
+```{r}
+fifthmod <- '
+# Fifth modification according to the course slides:
+ITEM4 ~~ ITEM7
+'
+
+BLmodelelm2 <- paste(BLmodelelm, first4mods, fifthmod, sep = "\n  ")
+
+library(lavaan)
+#Checking the modification index
+# Use a robust (MLM) estimator:
+cfa3elm <- cfa(BLmodelelm2, data = MBIelm, estimator = "MLM")
+
+# Numerical summary of the model:
+summary(cfa3elm, fit.measures = TRUE, standardized = TRUE)
+elmfitindeces<-summary(cfa3elm, fit.measures=T)$fit[c(4,6,5,21,22,42,47)]
+kable(t(elmfitindeces), digits=3, align = "rcccccc")
+kable(head(modindices(cfa3elm, standardized = TRUE, sort. = TRUE)), digits = 3, align = "rclccccc")
+
+fit_elm1 <- fitMeasures(cfa1elm, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+fit_elm2 <- fitMeasures(cfa2elm, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+fit_elm3 <- fitMeasures(cfa3elm, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+
+Elm1 <- as.data.frame(t(fit_elm1))
+Elm2 <- as.data.frame(t(fit_elm2))
+Elm3 <- as.data.frame(t(fit_elm3))
+
+colnames(Elm1) <- colnames(Elm2) <- colnames(Elm3) <- c("Chisq", "CFI", "TLI", "RMSEA", "CI lower", "CI upper")
+
+fit_table <- rbind(Elm1, Elm2, Elm3)
+rownames(fit_table) <- c("Elm1", "Elm2", "Elm3")
+
+kable(fit_table, digits = 3, align = "lcccc", booktabs = TRUE,
+      caption = "Comparison of fit indices between Elementary teacher models")
+
+```
+Secondary teachers:
+```{r}
+#Checking the data first for the model containing the 4 mods, and comparing it with the first one without them:
+library(lavaan)
+cfa2sec <- cfa(BLmodelsec, data = MBIsec, estimator = "MLM")
+#Checking the modification index
+# Use a robust (MLM) estimator:
+
+# Numerical summary of the model:
+summary(cfa2sec, fit.measures = TRUE, standardized = TRUE)
+secfitindeces<-summary(cfa2sec, fit.measures=T)$fit[c(4,6,5,21,22,42,47)]
+kable(t(secfitindeces), digits=3, align = "rcccccc")
+kable(head(modindices(cfa2sec, standardized = TRUE, sort. = TRUE)), digits = 3, align = "rclccccc")
+
+
+
+fit_sec1 <- fitMeasures(cfa1sec, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+fit_sec2 <- fitMeasures(cfa2sec, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+Sec1 <- as.data.frame(t(fit_sec1))
+Sec2 <- as.data.frame(t(fit_sec2))
+colnames(Sec1) <- colnames(Sec2) <- c("Chisq", "CFI", "TLI", "RMSEA", "CI lower", "CI upper")
+fit_table <- rbind(Sec1, Sec2)
+rownames(fit_table) <- c("Sec1", "Sec2")
+kable(fit_table, digits = 3, align = "lcccc", booktabs = TRUE,
+             caption = "Comparison of fit indices between Secondary teacher model data")
+
+```
+```{r}
+#Next making the fifth mod adjustment for secondary teachers as well:
+BLmodelsec2<-
+'EE =~ ITEM1 + ITEM2 + ITEM3 + ITEM6 + ITEM8 + ITEM13 + ITEM14 + ITEM16 + ITEM20
+DP =~ ITEM5 + ITEM10 + ITEM11 + ITEM15 + ITEM22
+PA =~ ITEM4 + ITEM7 + ITEM9 + ITEM12 + ITEM17 + ITEM18 + ITEM19 + ITEM21
+# Common Modifications:
+EE =~ ITEM12
+ITEM6 ~~ ITEM16
+ITEM10 ~~ ITEM11
+ITEM1 ~~ ITEM2
+# Sec modifications:
+EE=~ITEM11'
+cfa3sec <- cfa(BLmodelsec2, data = MBIsec, estimator = "MLM")
+
+
+# Numerical summary of the model:
+summary(cfa3sec, fit.measures = TRUE, standardized = TRUE)
+secfitindeces2<-summary(cfa3sec, fit.measures=T)$fit[c(4,6,5,21,22,42,47)]
+kable(t(secfitindeces2), digits=3, align = "rcccccc")
+kable(head(modindices(cfa3sec, standardized = TRUE, sort. = TRUE)), digits = 3, align = "rclccccc")
+
+
+fit_sec1 <- fitMeasures(cfa1sec, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+fit_sec2 <- fitMeasures(cfa2sec, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+fit_sec3 <- fitMeasures(cfa3sec, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+
+Sec1 <- as.data.frame(t(fit_sec1))
+Sec2 <- as.data.frame(t(fit_sec2))
+Sec3 <- as.data.frame(t(fit_sec3))
+
+colnames(Sec1) <- colnames(Sec2) <- colnames(Sec3) <- c("Chisq", "CFI", "TLI", "RMSEA", "CI lower", "CI upper")
+
+fit_table <- rbind(Sec1, Sec2, Sec3)
+rownames(fit_table) <- c("Sec1", "Sec2", "Sec3")
+
+kable(fit_table, digits = 3, align = "lcccc", booktabs = TRUE,
+      caption = "Comparison of fit indices between Secondary teacher model data")
+
+```
+```{r}
+#Next making the sixth and final mod adjustment for secondary teachers:
+BLmodelsec3<-
+'EE =~ ITEM1 + ITEM2 + ITEM3 + ITEM6 + ITEM8 + ITEM13 + ITEM14 + ITEM16 + ITEM20
+DP =~ ITEM5 + ITEM10 + ITEM11 + ITEM15 + ITEM22
+PA =~ ITEM4 + ITEM7 + ITEM9 + ITEM12 + ITEM17 + ITEM18 + ITEM19 + ITEM21
+# modifications based on assigment 2:
+EE =~ ITEM12
+ITEM6 ~~ ITEM16
+ITEM10 ~~ ITEM11
+ITEM1 ~~ ITEM2
+# Sec modifications:
+EE=~ITEM11
+ITEM19~~ITEM9'
+
+
+cfa4sec <- cfa(BLmodelsec3, data = MBIsec, estimator = "MLM")
+
+
+# Numerical summary of the model:
+summary(cfa4sec, fit.measures = TRUE, standardized = TRUE)
+secfitindeces3<-summary(cfa4sec, fit.measures=T)$fit[c(4,6,5,21,22,42,47)]
+kable(t(secfitindeces3), digits=3, align = "rcccccc")
+kable(head(modindices(cfa4sec, standardized = TRUE, sort. = TRUE)), digits = 3, align = "rclccccc")
+
+fit_sec1 <- fitMeasures(cfa1sec, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+fit_sec2 <- fitMeasures(cfa2sec, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+fit_sec3 <- fitMeasures(cfa3sec, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+fit_sec4 <- fitMeasures(cfa4sec, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+
+Sec1 <- as.data.frame(t(fit_sec1))
+Sec2 <- as.data.frame(t(fit_sec2))
+Sec3 <- as.data.frame(t(fit_sec3))
+Sec4 <- as.data.frame(t(fit_sec4))
+
+colnames(Sec1) <- colnames(Sec2) <- colnames(Sec3) <- colnames(Sec4) <- c("Chisq", "CFI", "TLI", "RMSEA", "CI lower", "CI upper")
+
+fit_table <- rbind(Sec1, Sec2, Sec3, Sec4)
+rownames(fit_table) <- c("Sec1", "Sec2", "Sec3", "Sec4")
+
+kable(fit_table, digits = 3, align = "lcccc", booktabs = TRUE,
+      caption = "Comparison of fit indices between Secondary teacher model data")
+
+```
+
+
+### Visualize the final baseline models for each group
+
+At this stage, the elm and sec models have some differences.
+
+```{r}
+library(semPlot)
+
+# create two plots (one for each baseline model)
+
+# display the two plots side by side (as in the lecture material)!
+# an easy way to do that: put everything between these two settings:
+ # two columns
+
+# (copy and modify your earlier R codes)
+
+
+par(mfrow=c(1,2))
+# Capture first plot
+plot1 <-
+semPaths(cfa3elm, style = "lisrel", layout = "tree2", what = "path", whatLabels = "name",
+intercepts = FALSE, residuals = TRUE, thresholds = FALSE, reorder = FALSE,
+rotation = 2,
+latents = c("PA","DP", "EE"),
+sizeLat = 10, sizeLat2 = 5,
+manifests = rev(colnames(MBIelm)),
+sizeMan = 10, sizeMan2 = 2
+)
+title("Model: Elementary")
+# Capture second plot
+plot2 <-
+semPaths(cfa4sec, style = "lisrel", layout = "tree2", what = "path", whatLabels = "name",
+intercepts = FALSE, residuals = TRUE, thresholds = FALSE, reorder = FALSE,
+rotation = 2,
+latents = c("PA","DP", "EE"),
+sizeLat = 10, sizeLat2 = 5,
+manifests = rev(colnames(MBIsec)),
+sizeMan = 10, sizeMan2 = 2
+)
+title("Model: Secondary")
+
+```
+
+## Exercise 5.2: 
+
+**Now we are getting to the point of this Assignment: testing the invariance.** See slide #14.
+
+*Note:* To continue you have to combine the two data sets into one data set, so that it includes a variable for identifying the two groups.
+
+As soon as you have the new data, go ahead and specify the *common baseline (configural) model*, and then begin the **invariance testing** by estimating that configural model and studying its output. See below! A lot of ready R code given! :)
+
+### Combine the data sets and establish the group variable accordingly
+
+```{r}
+# There are many ways to do this in R, this is just one possibility:
+# (you may well use your own way to achieve a similar result!)
+# (merge() comes from the base R, it has a handy argument `group`)
+
+MBIelmsec <- merge(data.frame(MBIelm, group = "elementary"),
+                   data.frame(MBIsec, group = "secondary"), 
+                   all = TRUE, sort = FALSE)
+
+# quickly check that the new group variable includes the specified values:
+head(MBIelmsec[, 21:23])
+tail(MBIelmsec[, 21:23])
+# good - now we can identify the groups from the combined data, too!
+```
+
+### Configural model (common baseline model for both groups simultaneously)
+
+To get you going, I give you the complete, commented R code for the configural model below
+(see also https://lavaan.ugent.be/tutorial/syntax2.html).
+
+**NOTE:** No equality constraints are imposed (see the end of my slide #18). Not yet! :)
+
+This is the default in lavaan (and as you will see, everything is much simpler than in Mplus).
+
+You should have **401 degrees of freedom** when fitting the multigroup version of the baseline models for the two teacher groups. Please check that you get it right before proceeding forward!
+
+```{r}
+INV1model <- '
+# CFA model for the burnout, the configural model:
+#
+# EE: EmotionalExhaustion
+# DP: Depersonalization
+# PA: PersonalAccomplishment
+#
+# The ones (1s) can be written explicitly (the default is the 1st one of each set):
+# (this is "nice to know": would be easy to change the fixed item(s), if needed)
+
+    EE =~ 1*ITEM1 + ITEM2 + ITEM3 + ITEM6 + ITEM8 + ITEM13 + ITEM14 + ITEM16 + ITEM20
+    DP =~ 1*ITEM5 + ITEM10 + ITEM11 + ITEM15 + ITEM22
+    PA =~ 1*ITEM4 + ITEM7 + ITEM9 + ITEM12 + ITEM17 + ITEM18 + ITEM19 + ITEM21
+
+# Common modifications (from baseline models built above)
+    EE =~ ITEM12 # common cross-loading
+ ITEM1 ~~ ITEM2  # common residual covariances (3)
+ ITEM6 ~~ ITEM16
+ITEM10 ~~ ITEM11
+
+# Group-specific parameters for elementary teachers:
+ ITEM4 ~~ c(NA, 0)*ITEM7  # specific residual covariance
+
+# Group-specific parameters for secondary teachers:
+    EE =~ c(0, NA)*ITEM11 # specific cross-loading
+ ITEM9 ~~ c(0, NA)*ITEM19 # specific residual covariance
+'
+```
+
+The configural model (the common baseline model for both groups) can now be estimated:
+
+(Again, I am giving you more R code to keep you on the track.) :) You may, of course, always edit my code and add your own!
+
+```{r}
+# From now on, we need the group argument in the cfa() function:
+INV1fit <- cfa(INV1model, data = MBIelmsec, estimator = "MLM", group = "group")
+
+# Numerical summary of the model (yes, it is getting longer...)
+summary(INV1fit, fit.measures = TRUE, standardized = TRUE)
+
+# (copy and modify your earlier R codes)
+fit_elm3 <- fitMeasures(cfa3elm, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+fit_sec4 <- fitMeasures(cfa4sec, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+fit_conf <- fitMeasures(INV1fit, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+
+Elm <- as.data.frame(t(fit_elm3))
+Sec <- as.data.frame(t(fit_sec4))
+Conf <- as.data.frame(t(fit_conf))
+
+colnames(Elm) <- colnames(Sec) <- colnames(Conf) <- c("Chisq", "CFI", "TLI", "RMSEA", "CI lower", "CI upper")
+
+fit_table <- rbind(Elm, Sec, Conf)
+rownames(fit_table) <- c("Elm", "Sec", "Conf")
+
+kable(fit_table, digits = 3, align = "lcccc", booktabs = TRUE,
+      caption = "Comparison of fit indices between the different models")
+
+# (constructing the TABLES for the model comparisons are again recommended...)
+
+```
+
+Study the output. Then, you will finally be ready for the point: **invariance testing** phase.
+
+*(Luckily it will all be quite much simpler than with Mplus! But there are many phases.)*
+
+Your task is to proceed *carefully* with the measurement model modifications for two TASKS:
+**TASK 1) Factor loadings**
+and 
+**TASK 2) Residual covariances**.
+
+In the end of this phase, Byrne has some unfortunate errors... (see slide #25). Check what you get!
+
+```{r}
+# Take a look at the lavaan tutorial: https://lavaan.ugent.be/tutorial/groups.html
+# (see, especially "Constraining groups of parameters to be equal across groups")
+
+# TASK 1) begins here!
+# ####################
+# to constrain the 20 common factor loadings equal,
+# simply use `group.equal` in cfa() for "loadings",
+# and 
+# to keep the one specific cross-loading ("EE =~ ITEM11") free,
+# simply use `group.partial` in cfa() for that cross-loading:
+
+INV2fit <- cfa(INV1model, data = MBIelmsec, estimator = "MLM",
+group = "group", group.equal="loadings", group.partial="EE=~ITEM11")
+summary(INV2fit, fit.measures = TRUE, standardized = TRUE)
+anova(INV1fit, INV2fit)    
+# Study the output carefully to see the results of these simple operations.
+#
+# Write a short note of what you see! This is always recommended, to make
+# it easier for me, for others and yourself to follow your steps afterwards.
+
+
+```
+
+Testing two consecutive (nested) models using the $\chi^2$ difference test:
+
+```{r}
+# example of manual calculations, see lecture material, Part 4 and Assignment 4
+cd <- ((421*1.263)-(401*1.266))/(421-401)
+cd
+TRd <- (995.433*1.263 - 939.696*1.266)/cd
+TRd
+# select and activate the line (after #) to get help related to the chi^2 distribution:
+# ?Chisquare
+# use the distribution function pchisq() to find the corresponding p-value:
+1-pchisq(TRd,(421-401)) # (tail probability)
+# 2.730413e-05
+# (clear case: significantly better than the configural model)
+
+# we can also create an R function for these calculations:
+chisq_mlm <- function(fit_nested, fit_parent) {
+    # scaling correction factors
+      c0 <- fitMeasures(fit_nested, "chisq.scaling.factor") %>% as.numeric()
+      c1 <- fitMeasures(fit_parent, "chisq.scaling.factor") %>% as.numeric()
+    # scaling correction of the difference test
+      d0 <- fitMeasures(fit_nested, "df") %>% as.numeric()
+      d1 <- fitMeasures(fit_parent, "df") %>% as.numeric()
+      cd <- ((d0 * c0) - (d1 * c1))/(d0 - d1)
+    # MLM chi-square difference test
+      T0 <- fitMeasures(fit_nested, "chisq.scaled") %>% as.numeric()
+      T1 <- fitMeasures(fit_parent, "chisq.scaled") %>% as.numeric()
+      TRd <- (T0*c0 - T1*c1)/cd
+    # degrees of freedom
+      df = d0 - d1
+    return(round(c("TR_d" = TRd, "df" = df, "p_value" = pchisq(TRd, df, lower.tail = FALSE)), digits = 3))
+}
+
+# let us test it!
+chisq_mlm(INV2fit, INV1fit)
+
+# (this should work similarly with the anova() function that you can as well use)
+anova(INV2fit, INV1fit)
+
+```
+
+
+Then, the modification indices (MIs), with new options and sorted for making it easier to spot possible pairs of modification:
+
+**Remember: only those parameters that were constrained equal, are relevant here!**
+
+
+```{r}
+library(dplyr)
+modindices(INV2fit, standardized = TRUE, minimum.value = 3.84, free.remove = FALSE, op = "=~") %>%
+  arrange(lhs, rhs, -mi)
+
+```
+
+Follow Byrne (slide #21) and estimate the next model:
+
+```{r}
+# (look at the lavaan tutorial!)
+# just ADD that modification ("DP =~ ITEM11") in the `group.partial`
+# in the following - it will then be estimated separately instead
+# of restricting it equal across the groups:
+
+INV3fit <- cfa(INV1model, data = MBIelmsec, estimator = "MLM",
+group = "group",
+group.equal = "loadings",
+group.partial=c("EE=~ITEM11", "DP=~ITEM11")
+)
+summary(INV3fit, fit.measures = TRUE, standardized = TRUE)
+              
+
+# Again, study the output to see how the results changed:
+summary(INV3fit, fit.measures = TRUE, standardized = TRUE)
+
+```
+
+Now you can proceed easily with the testing, using our R function:
+(or by using the anova() function)
+
+```{r}
+# note that we are still comparing against the configural model INV1:
+chisq_mlm(INV3fit, INV1fit)
+anova (INV3fit, INV1fit)
+```
+
+According to Byrne, further improvement of the model is required.
+
+So, take another round of MIs, similarly as above:
+
+(you may have to fine-tune the 'minimum.value' a bit smaller to see more MIs)
+
+```{r}
+library(dplyr)
+modindices(INV3fit, standardized = TRUE, minimum.value = 2.5, free.remove = FALSE, op = "=~") %>%
+  arrange(lhs, rhs, -mi)
+
+
+```
+
+
+
+
+**[begin EXTRA]** ----8-<----8-<----8-<----8-<----8-<----8-<----8-<----8-<---
+
+Below is 'a bit' technical trick to dig some information from the lavaan objects: 
+
+**OBS!** *you may well skip these details - easy way is just to follow Byrne’s steps and implement them!*
+
+```{r}
+# So called Score test for releasing one or more fixed or constrained parameters in model:
+mi_inv3 <- lavTestScore(INV3fit, warn = FALSE)$uni
+arrange(mi_inv3, -X2) # largest chi-squares (=smallest p-values) first
+# check from the parameter table, to which parameters those ".p13." and ".p95." refer to:
+p3 <- parTable(INV3fit) # 183 rows... pick the one:
+p3[p3$label == ".p13." & p3$plabel == ".p95.", c("lhs", "op", "rhs", "label", "plabel")]
+```
+
+# yes: it is DP =~ ITEM15 (cf. slide #23) :-)
+
+--8-<----8-<----8-<----8-<----8-<----8-<----8-<----8-<----8-< **[end EXTRA]**
+
+
+
+
+
+Follow Byrne (slide #23) and estimate the next model:
+
+```{r}
+# just ADD that modification ("DP =~ ITEM15") in the `group.partial`
+# etc. (just like you did earlier!)
+
+# (copy and modify your earlier R codes)
+INV4fit <- cfa(INV1model, data = MBIelmsec, estimator = "MLM",
+group = "group",
+group.equal = "loadings",
+group.partial=c("EE=~ITEM11", "DP=~ITEM11","DP =~ ITEM15")
+)
+              
+
+
+# Again, study the output to see how the results changed:
+summary(INV4fit, fit.measures = TRUE, standardized = TRUE)
+
+```
+
+Again, do the testing using our R function (or anova):
+
+```{r}
+# note that we are still comparing against the configural model INV1:
+chisq_mlm(INV4fit, INV1fit)
+anova(INV4fit, INV1fit)
+```
+
+Now, the corrected MLM $\chi^2$ difference should be *n.s.* (non-significant),
+see slide #23, so our *TASK 1* (about 200 lines above) is complete! :)
+
+
+
+**********************************************
+
+
+
+## Second last stage: residual covariances
+
+See slide #24 and proceed (actually, quite similarly as with Mplus).
+
+For clarity, I will give the complete R code here. Enjoy! :)
+
+```{r}
+# TASK 2) begins here!
+# ####################
+# constrain equal the three residual covariances:
+# ITEM1 ~~ ITEM2
+# ITEM6 ~~ ITEM16
+# ITEM10 ~~ ITEM11
+
+INV5model <- '
+# EE: EmotionalExhaustion
+# EP: Depersonalization
+# PA: PersonalAccomplishment
+
+    EE =~ 1*ITEM1 + ITEM2 + ITEM3 + ITEM6 + ITEM8 + ITEM13 + ITEM14 + ITEM16 + ITEM20
+    DP =~ 1*ITEM5 + ITEM10 + ITEM11 + ITEM15 + ITEM22
+    PA =~ 1*ITEM4 + ITEM7 + ITEM9 + ITEM12 + ITEM17 + ITEM18 + ITEM19 + ITEM21
+
+# Common modifications (from baseline models)
+    EE =~ ITEM12 # common cross-loading
+
+# Residual covariances (in both groups) - NOW THE FOCUS is on these three:
+ ITEM1 ~~ c(a, a)*ITEM2
+ ITEM6 ~~ c(b, b)*ITEM16
+ITEM10 ~~ c(c, c)*ITEM11
+
+# Group-specific parameters for elementary teachers:
+ ITEM4 ~~ c(NA, 0)*ITEM7
+
+# Group-specific parameters for secondary teachers:
+    EE =~ c(0, NA)*ITEM11
+ ITEM9 ~~ c(0, NA)*ITEM19
+'
+
+INV5fit <- cfa(INV5model, data = MBIelmsec, estimator = "MLM",
+group = "group",
+group.equal = "loadings",
+group.partial= c("EE=~ITEM11"),
+group.partial = c("DP=~ITEM11"),
+group.partial = c("DP =~ ITEM15"),
+group.equal = c("ITEM1 ~~ ITEM2"),
+group.equal = c("ITEM6 ~~ ITEM16"),
+group.equal = c("ITEM10 ~~ ITEM11")
+)
+
+# and, once again, study the output:
+summary(INV5fit, fit.measures = TRUE, standardized = TRUE)
+
+```
+
+*OBS!* Now the nested model is INV5 and parent model is INV4 (the previous one)!
+(their df difference is only 3 - those three parameters that we focused on)
+
+Here is the problematic point of the material: Byrne's book seems to have an error. :( See slide #25.
+
+Actually, the result is clearly significant:
+
+```{r}
+chisq_mlm(INV5fit, INV4fit)
+anova(INV5fit, INV4fit)
+```
+
+However, to finish the story (along the lines of Byrne), we'd better continue here by assuming that the result was n.s., and that *the three residual covariances are operating equivalently across the groups* (as she says).
+
+Hence, the invariance model 5 is taken as the **final model** in this phase.
+
+This completes our *TASK 2*.
+
+
+******************************************
+
+
+FINALLY, continue with the *structural model* modifications (here, those refer only to the *factor variances* and the *factor covariances*).
+
+Finally-finally: Conclude.
+
+
+## Last stage: structural parameters (i.e., factor variances and covariances)
+
+This is easy: just add the lavaan short cuts "lv.variances" and "lv.covariances" to the `group.equal`.
+
+(We could also specify them one by one, similarly as in the previous phase, see the "EXTRA" below.)
+
+```{r}
+
+```
+
+
+
+
+
+**[begin EXTRA]** ----8-<----8-<----8-<----8-<----8-<----8-<----8-<----8-<---
+
+*ALTERNATIVE way for setting the factor variances and covariances equal across the groups:*
+
+```{r}
+INV6model <- '
+# EE: EmotionalExhaustion
+# EP: Depersonalization
+# PA: PersonalAccomplishment
+
+    EE =~ 1*ITEM1 + ITEM2 + ITEM3 + ITEM6 + ITEM8 + ITEM13 + ITEM14 + ITEM16 + ITEM20
+    DP =~ 1*ITEM5 + ITEM10 + ITEM11 + ITEM15 + ITEM22
+    PA =~ 1*ITEM4 + ITEM7 + ITEM9 + ITEM12 + ITEM17 + ITEM18 + ITEM19 + ITEM21
+
+# Common modifications (from baseline models)
+    EE =~ ITEM12 # common cross-loading
+
+# Residual covariances (in both groups)
+ ITEM1 ~~ c(a, a)*ITEM2
+ ITEM6 ~~ c(b, b)*ITEM16
+ITEM10 ~~ c(c, c)*ITEM11
+
+# LAST STEP, alternative way: NOW THE FOCUS is on these six (3 lv.covariances + 3 lv.variances):
+
+    EE ~~ c(d, d)*DP
+    EE ~~ c(e, e)*PA
+    DP ~~ c(f, f)*PA
+    
+    EE ~~ c(g, g)*EE
+    DP ~~ c(h, h)*DP
+    PA ~~ c(i, i)*PA
+
+# Group-specific parameters for elementary teachers:
+ ITEM4 ~~ c(NA, 0)*ITEM7
+
+# Group-specific parameters for secondary teachers:
+    EE =~ c(0, NA)*ITEM11
+ ITEM9 ~~ c(0, NA)*ITEM19
+'
+
+INV6fit <- cfa(INV6model, data = MBIelmsec, estimator = "MLM",
+group = "group",
+group.equal = c("loadings", "intercepts", "residuals", "lv.variances", "lv.covariances")
+)
+
+
+
+```
+
+--8-<----8-<----8-<----8-<----8-<----8-<----8-<----8-<----8-< **[end EXTRA]**
+
+
+
+
+
+
+
+Using either way, we then do these steps one more time:
+
+```{r}
+# study the output:
+summary(INV6fit, fit.measures = TRUE, standardized = TRUE)
+
+# Check the test:
+chisq_mlm(INV6fit, INV5fit) # now we compare with the final model of the previous phase
+# (again significant with lavaan (was n.s. with Mplus, see slide #26)... close to "0.05"!
+
+# (I should have asked about those errors from Byrne, but it is now too late.)
+
+```
+
+This completes the invariance testing.
+
+*********************************************************
+
+## Exercise 5.3
+
+Summarize the whole invariance testing concisely, preferably with a summary table that displays the key results of each phase. 
+
+**Also write a brief conclusion of the whole testing process using your own words.**
+
+```{r}
+library(lavaan)
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(tidyverse)
+extract_fit_indices <- function(fit) {
+fitMeasures(fit, c("chisq", "df", "pvalue", "cfi", "tli", "rmsea", "srmr", "aic", "bic"))
+}
+fit_indices_INV1 <- extract_fit_indices(INV1fit)
+fit_indices_INV2 <- extract_fit_indices(INV2fit)
+fit_indices_INV3 <- extract_fit_indices(INV3fit)
+fit_indices_INV4 <- extract_fit_indices(INV4fit)
+fit_indices_INV5 <- extract_fit_indices(INV5fit)
+fit_indices_INV6 <- extract_fit_indices(INV6fit)
+fit_indices <- rbind(fit_indices_INV1, fit_indices_INV2, fit_indices_INV3, fit_indices_INV4, fit_indices_INV5, fit_indices_INV6)
+rownames(fit_indices) <- c("INV1", "INV2", "INV3", "INV4", "INV5", "INV6")
+print(fit_indices)
+```
+
+```{r}
+chisq_diff_INV5_INV6 <- anova(INV5fit, INV6fit)
+print(chisq_diff_INV5_INV6)
+```
+```{r}
+fit_indices <- as.data.frame(fit_indices)
+fit_indices$Model <- rownames(fit_indices)
+fit_indices_long <- fit_indices %>%
+select(Model, cfi, tli, rmsea, srmr) %>%
+pivot_longer(cols = -Model, names_to = "Metric", values_to = "Value")
+ggplot(fit_indices_long, aes(x = Model, y = Value, color = Metric, group = Metric)) +
+geom_point(size = 3) +
+geom_line() +
+facet_wrap(~Metric, scales = "free_y") +
+theme_minimal() +
+labs(title = "Different model fit indices",
+x = "Model",
+y = "Value") +
+theme(legend.position = "none")
+```
+
