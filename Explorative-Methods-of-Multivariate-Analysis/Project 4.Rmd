@@ -1,0 +1,807 @@
+---
+title: "Assignment 4"
+author: "Timo Rantama"
+date: "2025-11-20"
+output:
+  pdf_document:
+    latex_engine: xelatex
+  html_document: default
+---
+
+```{r}
+# these packages will be automatically loaded:
+library(tidyverse)
+library(readr)
+library(dplyr)
+```
+
+
+Let's start by trying the code provided. We will observe the dataset.
+
+
+```{r}
+Girls <- as.table(rbind(
+          c(21, 21, 14, 13, 8),
+          c(8, 9, 6, 8, 2),
+          c(2, 3, 4, 10, 10)))
+
+dimnames(Girls) <- list(relship = c("No boyfriend",
+                                    "Boyfriend: No sex",
+                                    "Boyfriend: Sex"),
+                       agegroup = c("< 16", "16-17", "17-18", "18-19", "19-20"))
+Girls
+
+# observed and expected frequencies, chi-square test, percentages etc.
+
+Xsq <- chisq.test(Girls)  # Prints test summary
+Xsq$observed   # observed counts (same as Girls)
+Xsq$expected   # expected counts under the null
+Xsq
+
+100*prop.table(Girls, margin = 1)
+100*prop.table(Girls, margin = 2)
+100*prop.table(Girls)
+
+addmargins(100*prop.table(Girls, margin = 1), margin = c(1,2), FUN = list(Sum = mean, Sum = sum) )
+
+```
+
+Here we see the frequencies of different combinations of two categorical variables, age and relationship (and sex) status. We can see them in absolute numbers and in percentages as well. It seems that 18-19 year old girls are the majority here in this dataset. The chi-square test is significant (p = .008), which means that there seems to be a connection between age and the relationship and sex statuses. We can see that the expected frequencies (in the case where the null hypothesis assumed to be correct) are somewhat different than the real frequencies (e.g. "real 21" compared to the expected 17.172 in girls < 16 with no boyfriend). This is why p-value is significant and connection between the variables seems to exist. 
+
+
+```{r}
+library(ca)
+caGirls <- ca(Girls)
+caGirls
+```
+
+Ok, now here we have a correspondence analysis. We have two dimensions. Dimension 1 seems to be more dominant, as it explains almost all of the variance (95%), while the second is kinda trivial (only about 5 %). The mass seems to be the relative size of the row or column in the table (no boyfriend is the most dominant). Chidist-numbers are quite high which tells us that the variables are associated with each other. Dim 1 seems to be some sort of dimension relating to sexual activity as "Boyfriend: Sex" is positive with a value of 1.947588 and 18-19 and 19-20 girls also load into that (who seem to be more sexually active), while the younger girls have negative values. These categories contribute in other words strongly to dimension 1, while dimension 2 is really hazy and seems unimportant (hard to decipher). Oh well, let's continue.
+
+
+
+```{r}
+summary(caGirls)
+
+plot(caGirls, lines=c(FALSE, TRUE), mass=c(TRUE,TRUE), xlim = c(-0.4,1))
+```
+Finally, here we have a visualization of our previous work. We can see that the categories that contribute and are strongly associated with dimension 1 are the higher age groups and those that have boyfriends and have had sex, while the rest are negatively associated with it. So we can see that aging and having sexual experiences seems to go hand in hand.
+
+
+Let's continue to the next exercise.
+
+
+We will begin by opening the next dataset. 
+
+
+
+# Findings on Music & Mental Health (2023)
+
+<https://www.kaggle.com/datasets/catherinerasgaitis/mxmh-survey-results>
+
+Music therapy, or MT, is the use of music to improve an individual's stress, mood, and overall mental health. MT is also recognized as an evidence-based
+practice, using music as a catalyst for "happy" hormones such as oxytocin.
+
+However, MT employs a wide range of different genres, varying from one organization to the next.
+
+The MxMH dataset aims to identify what, if any, correlations exist between an individual's music taste and their self-reported mental health. Ideally, these findings could contribute to a more informed application of MT or simply provide interesting sights about the mind.
+
+## Interpreting data
+
+### Block 0: Background
+
+Respondents answer generic questions focused on musical background and listening habits.
+
+### Block 1: Music genres
+
+Respondents rank how often they listen to 16 music genres, where they can select:
+
+Never - Rarely - Sometimes - Very frequently
+
+### Block 2: Mental health
+
+Respondents rank Anxiety, Depression, Insomnia, and OCD on a scale of 0 to 10, where:
+
+0 = I do not experience this, 10 = I experience this regularly, constantly/or to an extreme.
+
+Additional data that does not fall in these blocks may provide useful background information. See column descriptors.
+
+| Variable                     | Description                                                                                     |
+|------------------------|--------------------------------------------------------|
+| Timestamp                    | Date and time when form was submitted                                                           |
+| Age                          | Respondent's age                                                                                |
+| Primary streaming service    | Respondent's primary streaming service                                                          |
+| Hours per day                | Number of hours the respondent listens to music per day                                         |
+| While working                | Does the respondent listen to music while studying/working?                                     |
+| Instrumentalist              | Does the respondent play an instrument regularly?                                               |
+| Composer                     | Does the respondent compose music?                                                              |
+| Fav genre                    | Respondent's favorite or top genre                                                              |
+| Exploratory                  | Does the respondent actively explore new artists/genres?                                        |
+| Foreign languages            | Does the respondent regularly listen to music with lyrics in a language they are not fluent in? |
+| BPM                          | Beats per minute of favorite genre                                                              |
+| Frequency [Classical]        | How frequently the respondent listens to classical music                                        |
+| Frequency [Country]          | How frequently the respondent listens to country music                                          |
+| Frequency [EDM]              | How frequently the respondent listens to EDM music                                              |
+| Frequency [Folk]             | How frequently the respondent listens to folks music                                            |
+| Frequency [Gospel]           | How frequently the respondent listens to Gospel music                                           |
+| Frequency [Hip hop]          | How frequently the respondent listens to hip hop music                                          |
+| Frequency [Jazz]             | How frequently the respondent listens to jazz music                                             |
+| Frequency [K pop]            | How frequently the respondent listens to K pop music                                            |
+| Frequency [Latin]            | How frequently the respondent listens to Latin music                                            |
+| Frequency [Lofi]             | How frequently the respondent listens to lofi music                                             |
+| Frequency [Metal]            | How frequently the respondent listens to metal music                                            |
+| Frequency [Pop]              | How frequently the respondent listens to pop music                                              |
+| Frequency [R&B]              | How frequently the respondent listens to R&B music                                              |
+| Frequency [Rap]              | How frequently the respondent listens to rap music                                              |
+| Frequency [Rock]             | How frequently the respondent listens to rock music                                             |
+| Frequency [Video game music] | How frequently the respondent listens to video game music                                       |
+| Anxiety                      | Self-reported anxiety, on a scale of 0-10                                                       |
+| Depression                   | Self-reported depression, on a scale of 0-10                                                    |
+| Insomnia                     | Self-reported insomnia, on a scale of 0-10                                                      |
+| OCD                          | Self-reported OCD, on a scale of 0-10                                                           |
+| Music effects                | Does music improve/worsen respondent's mental health conditions?                                |
+| Permissions                  | Permissions to publicize data                                                                   |
+
+```{r}
+
+# one (lengthy) way of converting the selected strings to factors:
+dfF <- read_csv("mxmh_survey_results.csv", 
+                col_types = 
+cols(
+  Timestamp = col_factor(NULL),
+  Age = col_double(),
+  `Primary streaming service` = col_factor(NULL),
+  `Hours per day` = col_double(),
+  `While working` = col_factor(NULL),
+  Instrumentalist = col_factor(NULL),
+  Composer = col_factor(NULL),
+  `Fav genre` = col_factor(NULL),
+  Exploratory = col_factor(NULL),
+  `Foreign languages` = col_factor(NULL),
+  BPM = col_double(),
+  `Frequency [Classical]` = col_factor(NULL),
+  `Frequency [Country]` = col_factor(NULL),
+  `Frequency [EDM]` = col_factor(NULL),
+  `Frequency [Folk]` = col_factor(NULL),
+  `Frequency [Gospel]` = col_factor(NULL),
+  `Frequency [Hip hop]` = col_factor(NULL),
+  `Frequency [Jazz]` = col_factor(NULL),
+  `Frequency [K pop]` = col_factor(NULL),
+  `Frequency [Latin]` = col_factor(NULL),
+  `Frequency [Lofi]` = col_factor(NULL),
+  `Frequency [Metal]` = col_factor(NULL),
+  `Frequency [Pop]` = col_factor(NULL),
+  `Frequency [R&B]` = col_factor(NULL),
+  `Frequency [Rap]` = col_factor(NULL),
+  `Frequency [Rock]` = col_factor(NULL),
+  `Frequency [Video game music]` = col_factor(NULL),
+  Anxiety = col_double(),
+  Depression = col_double(),
+  Insomnia = col_double(),
+  OCD = col_double(),
+  `Music effects` = col_factor(NULL),
+  Permissions = col_factor(NULL)
+)
+)
+
+glimpse(dfF)
+View(dfF)
+
+# those factors are a bit tricky... they might be more useful in a quantitative form, rearranged as follows:
+# let's create an alternative data frame (dfF2) here!
+
+dfF2 <- dfF %>%
+  mutate(across(c(`Frequency [Classical]`: `Frequency [Video game music]`),
+         ~ recode(.x, 'Never' = "0", 'Rarely' = "1", 'Sometimes' = "2", 'Very frequently' = "3"))) %>%
+  mutate(across(matches("Frequency"), as.numeric))
+
+glimpse(dfF2)
+View(dfF2)
+
+```
+Borrowing the code from the supplementary files, aka mutating variables into ordered-form and giving them better names:
+
+
+
+```{r}
+# common levels for the frequency variables:
+how_often <- c("Never", "Rarely", "Sometimes", "Very frequently")
+
+# MMH = Music and Mental Health
+
+MMH <- read_csv("mxmh_survey_results.csv", 
+                col_types = 
+cols(
+  Timestamp = col_factor(NULL),
+  Age = col_double(),
+  `Primary streaming service` = col_factor(NULL),
+  `Hours per day` = col_double(),
+  `While working` = col_factor(NULL),
+  Instrumentalist = col_factor(NULL),
+  Composer = col_factor(NULL),
+  `Fav genre` = col_factor(NULL),
+  Exploratory = col_factor(NULL),
+  `Foreign languages` = col_factor(NULL),
+  BPM = col_double(),
+  `Frequency [Classical]` = col_factor(level = how_often, ordered = TRUE),
+  `Frequency [Country]` = col_factor(level = how_often, ordered = TRUE),
+  `Frequency [EDM]` = col_factor(level = how_often, ordered = TRUE),
+  `Frequency [Folk]` = col_factor(level = how_often, ordered = TRUE),
+  `Frequency [Gospel]` = col_factor(level = how_often, ordered = TRUE),
+  `Frequency [Hip hop]` = col_factor(level = how_often, ordered = TRUE),
+  `Frequency [Jazz]` = col_factor(level = how_often, ordered = TRUE),
+  `Frequency [K pop]` = col_factor(level = how_often, ordered = TRUE),
+  `Frequency [Latin]` = col_factor(level = how_often, ordered = TRUE),
+  `Frequency [Lofi]` = col_factor(level = how_often, ordered = TRUE),
+  `Frequency [Metal]` = col_factor(level = how_often, ordered = TRUE),
+  `Frequency [Pop]` = col_factor(level = how_often, ordered = TRUE),
+  `Frequency [R&B]` = col_factor(level = how_often, ordered = TRUE),
+  `Frequency [Rap]` = col_factor(level = how_often, ordered = TRUE),
+  `Frequency [Rock]` = col_factor(level = how_often, ordered = TRUE),
+  `Frequency [Video game music]` = col_factor(level = how_often, ordered = TRUE),
+  Anxiety = col_double(),
+  Depression = col_double(),
+  Insomnia = col_double(),
+  OCD = col_double(),
+  `Music effects` = col_factor(NULL),
+  Permissions = col_factor(NULL)
+)
+)
+
+# shortening the variable names, too:
+
+MMH <- MMH %>%
+  rename(
+     Classical  = `Frequency [Classical]`,
+     Country    = `Frequency [Country]`,
+     EDM        = `Frequency [EDM]`,
+     Folk       = `Frequency [Folk]`,
+     Gospel     = `Frequency [Gospel]`,
+     Hip_hop    = `Frequency [Hip hop]`,
+     Jazz       = `Frequency [Jazz]`,
+     K_pop      = `Frequency [K pop]`,
+     Latin      = `Frequency [Latin]`,
+     Lofi       = `Frequency [Lofi]`,
+     Metal      = `Frequency [Metal]`,
+     Pop        = `Frequency [Pop]`,
+     R_B        = `Frequency [R&B]`,
+     Rap        = `Frequency [Rap]`,
+     Rock       = `Frequency [Rock]`,
+     Video_game = `Frequency [Video game music]`,
+  )
+
+glimpse(MMH)
+View(MMH)
+
+# shorten "Very frequently" to "Often" (better in graphs etc.)!
+MMH <- MMH %>%
+  mutate(across(Classical:Video_game,
+                ~ fct_recode(.x, Often = "Very frequently")))
+
+summary(MMH$Metal)
+
+```
+
+Ok, everything looks good now. Let's continue with the borrowed codes for now:
+
+
+```{r}
+# starting with Michael Greenacre's ca package 
+
+library(ca) 
+
+table1 <- table(MMH$Metal, MMH$Rap)
+table1
+ca1 <- ca(table1)
+print(ca1)
+summary(ca1) # trad.style (French school of DA)
+plot(ca1) # default colors: blue for rows, red for columns
+plot(ca1, mass = TRUE)
+# OBS! use FALSE with `lines` in case of non-inherent (or non-clear) order!
+plot(ca1, mass = c(TRUE, TRUE), lines = c(TRUE, FALSE)) 
+
+# for a better graph, could rename the categories, as they are the same
+# for all variables... e.g. "Metal-Rarely", "Rap-Often" etc. (see below!)
+
+```
+First of all, we can see only dimension 1 seems to be worthwhile, explaining around 82 % of the variance. Rest are not important honestly. From these summaries it's hard to see which music style is the rows and which is the columns. I think these summaries are lacking because they only show the values, not the variables itself, which would help tremendously as both of the variables have the exact same values? Anyhow, we can see from dimension 1 that it's the one for having an explorative attitude towards music listening. "Sometimes" and "rarely" seem to contribute to this factor strongly, while only with rows "Often" is associated positively with it and with columns "Often" is the opposite, it has a negative association. This dimension seems to represent those, who listen to metal or rap often but still listen the other music style sometimes, so it doesn't represent those who are purists or strict fans of the other music style only. 
+
+If we wanted to interpret the second dimension as well, we could see that it's closer to purists, these who are associated with this are more strictly in the bandwagon of another music style and rarely listen to the another one. ¨
+
+The visualization further shows us what we just described. The "sometimes" and "often" values are associated with the dimension 1 in both music styles, while "never" with both music styles contribute very little to this dimension. 
+
+
+Ok let's continue with the borrowed code:
+
+
+```{r}
+MMH2 <- MMH %>% # select some variables:
+  select(Classical: Gospel)
+
+mca1 <- mjca(MMH2)
+print(mca1)
+summary(mca1)
+plot(mca1)
+
+# modified from an example I found at https://rpubs.com/gaston/MCA
+cats <- apply(MMH2, 2, function(x) nlevels(as.factor(x)))
+mca1_vars_df <- data.frame(mca1$colcoord, Variable = rep(names(cats), cats))
+rownames(mca1_vars_df) <- mca1$levelnames
+
+mca1_vars_df %>%
+ggplot(aes(x = X1, y = X2, label = rownames(mca1_vars_df))) +
+       geom_hline(yintercept = 0, colour = "gray70") + 
+       geom_vline(xintercept = 0, colour = "gray70") + 
+       geom_text(aes(colour = Variable)) + 
+       labs(
+         title = "MCA plot of variables using R package ca",
+         x = paste0("Dimension 1"),
+         y = paste0("Dimension 2")
+       ) +
+       theme(legend.position = "none") +
+       scale_x_continuous(expand = expansion(mult = 0.1)) +  # 10% padding on both sides
+       scale_y_continuous(expand = expansion(mult = 0.1))    # (to better see the labels)
+```
+I don't really like to work with supplemented codes because we don't know what the creator was intending to do. I'll make my best guess here..
+
+Here we seem to have all the music styles in a big multivariate CA map. Dimension 1 explains a hefty portion of 61% of the variance. I think that it is reminiscent of the dimension 1 of the previous CA. Those seems to contribute strongly to this dimension who listen to all music genres at least sometimes, more or less. Dimension 2 seems to crystallize in avid EDM-listening and never or rarely listening to gospel. Well' lets go on.
+
+
+```{r}
+library(FactoMineR)
+
+mca2 <- MCA(MMH2, graph = FALSE)
+
+# some plots:
+plot(mca2, invisible = c("ind"), cex = 0.5)
+
+# add more variables...
+
+MMH3 <- MMH %>% # select some variables:
+  select(Classical: Video_game)
+
+mca3 <- MCA(MMH3, graph = FALSE)
+
+plot(mca3, invisible = c("ind"), cex = 0.5)
+
+plotellipses(mca3, keepvar = c("Metal"), cex = 0.5)
+plotellipses(mca3, keepvar = c("Metal", "Rap", "Classical"))
+```
+Yeah, a lot of stuff. I'm not going to overanalyze these. Let's continue straight to our own analyses, I think we learn more from them.
+
+
+**This was just a short intro. There is much more in the data!**
+
+So, how about some other variables? There are many possible choices:
+- Age (categorize first!)
+- Primary streaming device
+- Hours per day
+- Anxiety, Depression, Insomnia (again, categorize first!)
+- etc.!
+
+Some of these could be used as supplementary ("background") variables.
+
+
+Let's start by categorizing anxiety into three categories.
+
+
+```{r}
+MMH$Anxiety_cat <- cut(
+  MMH$Anxiety,
+  breaks = c(-Inf, 3, 6, Inf),
+  labels = c("Low", "Medium", "High")
+)
+
+```
+
+```{r}
+table(MMH$Anxiety_cat)
+
+```
+
+Let's view the connection between anxiety and the favourite genre, this could be interesting!
+
+
+```{r}
+library(ca)
+
+tab <- table(MMH$`Fav genre`, MMH$Anxiety_cat)
+chisq.test(tab)
+
+ca_res <- ca(tab)
+plot(ca_res)
+
+print(ca_res)
+summary(ca_res)
+
+```
+We have two distinct dimensions this time. If I interpret this correctly, the first dimension is the one of higher anxiety and these particular music genres that seem to be associated with it. However, we can see that the chi-square test says that these results can be due to random variation (p = .1526). This is why we won't work with these variables no more. Let's do another CA before moving to MCA.
+
+We'll pick two variables that most likely have a connection.
+
+
+We'll start by categorizing age.
+
+```{r}
+MMH$Age_cat <- cut(
+  MMH$Age,
+  breaks = c(0, 20, 30, 50, Inf),
+  labels = c("≤20", "21–30", "31–50", "50+"),
+  right = TRUE
+)
+
+table(MMH$Age_cat)
+
+```
+
+```{r}
+tab <- table(MMH$`Primary streaming service`, MMH$Age_cat)
+tab
+
+chisq.test(tab)
+
+```
+Yes we can reject the null hypothesis (p < .001). Let's continue.
+
+
+```{r}
+library(ca)
+
+ca_res <- ca(tab)
+plot(ca_res)
+summary(ca_res)
+print(ca_res)
+```
+Haha this is good. The dimension 1 is the only good one, it is the one with age and the preferred streaming service. We can see that older respondents seem to favor other streaming services (such as Pandora) or they don't use streaming services (probably listening to CDs and vinyls, or radio, or gramophone). The younger respondents on the other hand favor Spotify and Apple music by a great margin. This is a textbook CA-result. Let's continue with the multivariate stuff.
+
+
+I wanna know if my hunch or stereotype is correct. Let's try this kind of multivariate analysis.
+
+
+```{r}
+library(FactoMineR)
+library(factoextra)
+
+mca_data <- MMH[, c("Instrumentalist", "Rock", "Metal", "Video_game")]
+mca_data <- na.omit(mca_data)
+mca_data <- data.frame(lapply(mca_data, factor))
+mca_res <- MCA(mca_data, graph = FALSE)
+summary(mca_res)
+fviz_mca_var(mca_res, repel = TRUE)
+
+
+```
+
+Haha, a lot of dimension! I think that this one didn't work as well as I intended. Or maybe dimension 1 is the stereotype I was looking for, which is a metal and a rock fan who plays an instrument and is also an avid gamer. Dimension 1 contributes to that image, only negatively! Hard to say anything about dimension 2.
+
+Let's try another one with more variables.
+
+
+```{r}
+library(FactoMineR)
+library(factoextra)
+
+mca_genres <- MMH[, c(
+  "Age_cat",
+  "Classical",
+  "Country",
+  "EDM",
+  "Folk",
+  "Gospel",
+  "Hip_hop",
+  "Jazz",
+  "K_pop",
+  "Latin",
+  "Lofi",
+  "Metal",
+  "Pop",
+  "R_B",
+  "Rap",
+  "Rock",
+  "Video_game"
+)]
+
+```
+
+```{r}
+mca_genres <- data.frame(lapply(mca_genres, factor))
+mca_genres <- na.omit(mca_genres)
+
+```
+
+```{r}
+mca_big <- MCA(mca_genres, graph = FALSE)
+fviz_mca_var(mca_big, repel = TRUE)
+fviz_mca_var(mca_big, repel = TRUE, col.var = "contrib")
+
+
+
+```
+
+Ok, I think that there is too much noise here! :D Hard to say anything. Well, we can see that youth contributes strongly to dimension 1 (7.2% of variance). We can see that the youth indeed does seem to hate rock (as we know, rock is dead, at least for the young people), while vibing to korean pop, rap, hip-hop and even latin music.
+
+Let's do one more.
+
+```{r}
+MMH$Anxiety_cat <- cut(
+  MMH$Anxiety,
+  breaks = c(-Inf, 3, 6, Inf),
+  labels = c("Low_anxiety", "Mid_anxiety", "High_anxiety")
+)
+MMH$Insomnia_cat <- cut(
+  MMH$Insomnia,
+  breaks = c(-Inf, 3, 6, Inf),
+  labels = c("Low_insom", "Mid_insom", "High_insom")
+)
+MMH$Depression_cat <- cut(
+  MMH$Depression,
+  breaks = c(-Inf, 3, 6, Inf),
+  labels = c("Low_dep", "Mid_dep", "High_dep")
+)
+
+
+```
+
+```{r}
+table(MMH$Anxiety_cat)
+table(MMH$Depression_cat)
+table(MMH$Insomnia_cat)
+
+```
+
+```{r}
+psy_data <- MMH[, c(
+  "Age_cat",
+  "Anxiety_cat",
+  "Depression_cat",
+  "Insomnia_cat"
+)]
+psy_data <- data.frame(lapply(psy_data, factor))
+psy_data <- na.omit(psy_data)
+
+```
+
+Let's begin by doing the pairwise chi-square test so that we can see if there is an association.
+
+
+
+```{r}
+tab1 <- table(MMH$Age_cat, MMH$Anxiety_cat)
+chisq.test(tab1)
+tab2 <- table(MMH$Age_cat, MMH$Depression_cat)
+chisq.test(tab2)
+tab3 <- table(MMH$Age_cat, MMH$Insomnia_cat)
+chisq.test(tab3)
+
+```
+
+All but insomnia have an association with age!
+
+
+```{r}
+library(FactoMineR)
+library(factoextra)
+
+mca_psy <- MCA(psy_data, graph = FALSE)
+fviz_mca_var(mca_psy, repel = TRUE, col.var = "contrib")
+
+```
+Yes. It seems that dimension 1 relates to age/psychological problems. Actually the 21-30 year olds seem to have most psychological problems, if I read this correctly? While the older age groups suffer less from these problems (50+ the least). Actually, under 20 year olds suffer less than 31-50 year olds. Interesting.. While dimension 2 seems to say that under 20 year olds seem to have the the most of moderate amount of depression and anxiety (if it can be expressed that way). 
+
+
+Ok let's continue to the final exercise. 
+
+We will go back to the global development dataset. 
+
+
+his data set presents a compilation of averaged world development indicator data spanning the years 2015 to 2018, amalgamated from various reputable sources:
+
+-   The World Bank - Providing data on population, income classification, pollution levels, access to electricity, life expectancy, and more.
+-   World Happiness Report - Offering insights into social support, generosity, and freedom to make life choices.
+-   Transparency International - Source of data regarding the corruption perceptions index.
+
+The dataset includes 21 variables listed below from 186 countries.
+
+| Variable            | Description                                                                                          |
+|-----------------------|---------------------------------------------------------|
+| country             | Name of the country                                                                                  |
+| electricity_access  | Access to electricity (% of population)                                                              |
+| gdp                 | GDP (current US$) | | gdp_capita |GDP per capita (current US$)                                       |
+| labor_rate          | Labor force participation rate, total (% of total population ages 15+)                               |
+| labor_force         | Labor force, total                                                                                   |
+| land_area           | Land area (sq. km)                                                                                   |
+| life_expectancy     | Life expectancy at birth, total (years)                                                              |
+| adult_literacy      | Literacy rate, adult total (% of people ages 15 and above)                                           |
+| water_access        | People using at least basic drinking water services (% of population)                                |
+| air_pollution       | PM2.5 air pollution, population exposed to levels exceeding WHO guideline value (% of total)         |
+| population_density  | Population density (people per sq. km of land area)                                                  |
+| population          | Population, total                                                                                    |
+| alcohol_consumption | Total alcohol consumption per capita (liters of pure alcohol, projected estimates, 15+ years of age) |
+| unemployment_rate   | Unemployment, total (% of total labor force) (modeled ILO estimate)                                  |
+| social_support      | Social Support rating based on World Happiness Report                                                |
+| freedom             | Freedom to make life choices rating based on World Happiness Report                                  |
+| generosity          | Generosity rating based on World Happiness Report                                                    |
+| income_class        | Income Classification                                                                                |
+| cpi                 | Corruption Perceptions Index                                                                         |
+| continent           | Name of the continent                   
+
+
+```{r}
+dfG <- read_csv("worlddev.csv")
+glimpse(dfG)
+View(dfG)
+
+# might be useful again:
+dfG <- dfG %>% column_to_rownames(var = "country")
+View(dfG)
+```
+Let's start by creating a quantile tool so we can easily create new categorical variables with it (we don't even have to know the exact values).
+
+
+```{r}
+quantile_cut <- function(x) {
+  cut(x,
+      breaks = quantile(x, probs = c(0, .33, .66, 1), na.rm = TRUE),
+      include.lowest = TRUE,
+      labels = c("Low", "Mid", "High"))
+}
+
+```
+
+```{r}
+dfG$electricity_cat <- quantile_cut(dfG$electricity_access)
+dfG$literacy_cat    <- quantile_cut(dfG$adult_literacy)
+dfG$water_cat       <- quantile_cut(dfG$water_access)
+
+```
+
+```{r}
+dfG$life_exp_cat <- quantile_cut(dfG$life_expectancy)
+
+```
+
+```{r}
+dfG$gdp_log <- log10(dfG$gdp)
+dfG$gdp_cat <- quantile_cut(dfG$gdp_log)
+
+```
+
+```{r}
+mca_world <- dfG[, c(
+  "electricity_cat",
+  "literacy_cat",
+  "water_cat",
+  "life_exp_cat",
+  "gdp_cat"
+)]
+
+mca_world <- data.frame(lapply(mca_world, factor))
+mca_world <- na.omit(mca_world)
+
+```
+
+```{r}
+library(FactoMineR)
+library(factoextra)
+mca_world$continent <- dfG$continent
+
+
+mca_res <- MCA(mca_world, graph = FALSE)
+fviz_mca_var(mca_res, repel = TRUE)
+
+```
+
+Hmm interesting! First dimension seems to respond to higher values in these indicators, where Europe is also clustered. Interestingly Australia & Oceania are pretty low in this dimension, where as South America is surprisingly higher than North America. The second dimension seems to correspond to the mid-values, SA and NA are there while the low values are in the middle interestingly and high values in the bottom. i'm not sure if I interpret this correctly though.
+
+
+Let's try a couple more. We will expand this MCA.
+
+
+```{r}
+dfG$electricity_cat   <- quantile_cut(dfG$electricity_access)
+dfG$literacy_cat      <- quantile_cut(dfG$adult_literacy)
+dfG$water_cat         <- quantile_cut(dfG$water_access)
+dfG$life_exp_cat      <- quantile_cut(dfG$life_expectancy)
+dfG$gdp_log           <- log10(dfG$gdp)
+dfG$gdp_cat           <- quantile_cut(dfG$gdp_log)
+
+dfG$unemployment_cat  <- quantile_cut(dfG$unemployment_rate)
+
+
+dfG$pollution_cat <- cut(
+  dfG$air_pollution,
+  breaks = c(0, 33, 66, 100),
+  include.lowest = TRUE,
+  labels = c("Low", "Mid", "High")
+)
+
+
+dfG$alcohol_cat       <- quantile_cut(dfG$alcohol_consumption)
+
+```
+
+
+
+```{r}
+mca_dev <- dfG[, c(
+  "electricity_cat",
+  "literacy_cat",
+  "water_cat",
+  "life_exp_cat",
+  "gdp_cat",
+  "unemployment_cat",
+  "pollution_cat",
+  "alcohol_cat",
+  "continent"      # supplementary
+)]
+
+mca_dev <- data.frame(lapply(mca_dev, factor))
+mca_dev <- na.omit(mca_dev)
+
+```
+
+
+```{r}
+library(FactoMineR)
+library(factoextra)
+
+mca_dev_res <- MCA(
+  mca_dev,
+  quali.sup = 9,
+  graph = FALSE
+)
+fviz_mca_var(mca_dev_res, repel = TRUE)
+fviz_mca_ind(
+  mca_dev_res,
+  label = "none",
+  habillage = mca_dev$continent,
+  addEllipses = TRUE,
+  repel = TRUE
+)
+
+```
+Ok pretty cool! We have the same kind of structures, but now just other way around (NA and SA ) in the bottom with the mids. The image just kinda rotated a little bit. Europe is still clustered among the high variables, pretty close to high alchohol consumption as well. In Africa alchohol consumption is kinda low too. These clusters are indeed interesting. In Asia pollution seems to be higher than in other places. I thought that it was really weird that North America doesn't place itself near Europe but now I understand! It consists of the countries of Caribia and the Middle-America as well, which reshapes the distributions closer to South America (despite having two well-off giants of USA and Canada). But in this graph (despite their economic might) they don't have anymore power than let's say Columbia or Cuba because they are just columns in the huge dataset. 
+
+
+Ok one more analysis. 
+
+
+One for the happiness.
+
+```{r}
+dfG$support_cat    <- quantile_cut(dfG$social_support)
+dfG$freedom_cat    <- quantile_cut(dfG$freedom)
+dfG$generosity_cat <- quantile_cut(dfG$generosity)
+dfG$cpi_cat        <- quantile_cut(dfG$cpi)
+
+```
+
+```{r}
+mca_happy <- dfG[, c(
+  "support_cat",
+  "freedom_cat",
+  "generosity_cat",
+  "cpi_cat",
+  "continent"
+)]
+
+mca_happy <- data.frame(lapply(mca_happy, factor))
+mca_happy <- na.omit(mca_happy)
+
+```
+
+```{r}
+library(FactoMineR)
+library(factoextra)
+
+mca_happy_res <- MCA(
+  mca_happy,
+  quali.sup = 5,     # continent on viides sarake
+  graph = FALSE
+)
+fviz_mca_var(mca_happy_res, repel = TRUE)
+
+```
+Ok nice. First dimension seems to be the axis of low and high values. Australia & Oceania seem to have the best values in these indicators, next to Europe and South America. Africa is once again the last with the subpar values. No countries seem to be really close to these indicators, which makes this trickier to interpret. 
+I think we can see that cpi and support seem to go pretty much hand in hand. Generosity is it's own beast, meaning that when the other values are low, generosity is usually mid. Or when the other values are mid, generosity are low. However, when the other values (freedom included) are high, generosity is high too. I think we can read this that high cpi, support and freedom "add up" (ns. korkoa korolle) creating higher generosity as well. The rest of the values seem to go more hand in hand. 
+
+Ok I think this is all for today!
