@@ -1,0 +1,386 @@
+---
+title: "COS-D419 Factor Analysis and Structural Equation Models 2025, Assignment 3"
+author: "Timo Rantama"
+date: "`r Sys.Date()`"
+output:
+  pdf_document: default
+  word_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# CFA & teacher burnout
+
+## Exercise 3.1
+
+Specify and test the hypothesis given on the pages 2 and 3 of the lecture material.
+
+Use 1) ML estimator, 2) MLM estimator.
+
+Compare the fit indices and draw conclusions concerning the model fit.
+
+Visualize the model.
+
+### Read in the data set:
+
+Start by downloading the data file from Moodle to your Project folder!
+
+```{r}
+library(tidyverse)
+library(readr)
+
+MBIdata <- read_csv("ELEMM1.CSV", show_col_types = FALSE) 
+glimpse(MBIdata)
+```
+
+### Explore the data (always do that!):
+
+```{r}
+library(psych)
+library(dplyr)
+library(knitr)
+library(tidyr)
+library(corrplot)
+# basic statistics:
+MBIdata %>% describe() %>% 
+  as.data.frame() %>%
+  select(mean, sd, min, max) %>%
+  kable(digits = 2)
+
+# histograms:
+MBIdata %>% pivot_longer(cols = everything()) %>%
+  ggplot(aes(x = value)) + 
+  geom_histogram(binwidth = 1) +
+  facet_wrap(~name, nrow = 6, ncol = 6)
+
+# correlation matrix:
+MBIdata %>% cor() %>% round(digits = 2)
+
+# correlation plot:
+MBIdata %>% cor() %>% corrplot()
+
+
+```
+
+### Define and estimate a CFA model:
+
+Note: you must first complete the model definition, it is not ready yet!
+
+```{r}
+library(lavaan)
+
+# Define a CFA model using the lavaan (Latent Variable Analysis) syntax:
+# see https://lavaan.ugent.be/tutorial/syntax1.html
+
+model1 <- '
+# CFA model for the burnout:
+# EE: EmotionalExhaustion
+# DP: Depersonalization
+# PA: PersonalAccomplishment
+  EE =~ ITEM1 + ITEM2 + ITEM3 + ITEM6 + ITEM8 + ITEM13 + ITEM14 + ITEM16 + ITEM20
+  DP =~ ITEM5 + ITEM10 + ITEM11 + ITEM15 + ITEM22 
+  PA =~ ITEM4 + ITEM7 + ITEM9 + ITEM12 + ITEM17 + ITEM18 + ITEM19 + ITEM21 
+'
+
+# Estimate the model with the default (ML) estimator:
+cfa1 <- cfa(model1, data = MBIdata)
+
+# Numerical summary of the model:
+summary(cfa1, fit.measures = TRUE, standardized = TRUE)
+
+# Use a robust (MLM) estimator:
+cfa2 <- cfa(model1, data = MBIdata, estimator = "MLM")
+
+# Numerical summary of the model:
+summary(cfa2, fit.measures = TRUE, standardized = TRUE)
+```
+
+Example of creating a table for comparing two models (here, ML and MLM):
+
+```{r}
+fit_ml <- fitMeasures(cfa1, c("chisq", "cfi", "tli", "rmsea", "rmsea.ci.lower", "rmsea.ci.upper"), output = "matrix")
+fit_mlm <- fitMeasures(cfa2, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust"), output = "matrix")
+ML <- as.data.frame(t(fit_ml))
+MLM <- as.data.frame(t(fit_mlm))
+colnames(ML) <- colnames(MLM) <- c("Chisq", "CFI", "TLI", "RMSEA", "CI lower", "CI upper")
+fit_table <- rbind(ML, MLM)
+rownames(fit_table) <- c("ML", "MLM")
+
+kable(fit_table, digits = 3, align = "lcccc", booktabs = TRUE,
+             caption = "Comparison of fit indices between ML and MLM estimators")
+```
+
+Timo’s answer: Due to this data’s nature of not often being normally distributed (look at the
+figure 1), the use of MLM is justified. It seems that using this more robust version of the
+maximum likelihood estimation improved the model slightly, but it still needs some
+adjusting. The value of chi-square diminished slightly, which can be a sign that we are going
+in the right direction. Additionally, the value of CFI and TLI both went up, but they are still
+not in the appropriate range of >0.95 for CFI and close to 1 with TLI. MLM also moved in the
+right direction, but can still be seen as a mediocre value. More adjustments are probably
+needed with new models. SRMR (not seen in the table above) is 0.073, which also conveys
+the need for further testing, as a good value would be something below 0.05. 
+
+### Visualize the CFA model:
+
+```{r}
+library(semPlot) # install.packages("semPlot")
+
+# Path model based on the model object 
+semPaths(cfa2) # default options
+
+# LISREL style (introduced by K. Jöreskog in the 1970s - still the standard):
+semPaths(cfa2, style = "lisrel")
+
+# "some" more options added:
+semPaths(cfa2, style = "lisrel", layout = "tree2", what = "path", whatLabels = "name",
+    intercepts = FALSE, residuals = TRUE, thresholds = FALSE, reorder = FALSE,
+    rotation = 2, 
+    latents = c("EE","DP", "PA"),
+    sizeLat = 10, sizeLat2 = 5,
+    manifests = rev(colnames(MBIdata)),
+    sizeMan = 10, sizeMan2 = 2
+    )
+# (copy and modify the R codes given in Assignment 2)
+
+```
+
+## Exercise 3.2
+
+Continue with post hoc model fitting (exploratory approach).
+
+Proceed **step by step** following the guidelines given in the lecture material, i.e., implement the modifications **one at a time**, testing and studying each step. See (and report) how the fit improves and which parameters are suggested to be modified. Please be careful! There will (always) be a lot of suggestions...
+
+You may also test what happens to your model, if you go 'too far' (that is, further than in the lecture material and the book)... *but please come back!* ;-)
+
+Draw the graph of the final model and present its fit indices and the essential parameter estimates (both unstandardized and standardized).
+```{r}
+
+```
+
+```{r}
+
+# (copy and modify the R codes given earlier)
+
+# You will get the list of the MIs (Modification Indices) as follows (here, cfa2 is a fit object created by the cfa() function)
+modindices(cfa2, standardized = TRUE, sort. = TRUE)
+
+# another way, by saving the result to the object MI and listing only the 10 largest ones:
+MI <- modindices(cfa2, standardized = TRUE, sort. = TRUE)
+head(MI, n = 10)
+
+# still another way, listing only the 10 largest and displaying them as a table:
+modindices(cfa2, standardized = TRUE, sort = TRUE, maximum.number = 10) %>%
+  kable(digits = 3, align = "rclccccc")
+
+
+```
+Timo’s answer: Looking at the misfit indices of the MLM-model (now
+model1), we can see that ITEM16 and ITEM6 overlap (as Byrne said in
+the book). There’s also additional overlap between ITEM1 and ITEM2
+(not as strong) but we leave that be for now, as only one adjustment
+at the same time is appropriate for the sake of the clarity of the study
+(and of the mind of the researcher). We can see here also that the
+first factor (Emotional exhaustion) overlaps with ITEM12. That we are
+also going to look more closely at a later stage.
+
+```{r}
+library(lavaan)
+data = MBIdata
+model2 <- " # CFA model for the burnout:
+EE =~ ITEM1 + ITEM2 + ITEM3+ ITEM6 + ITEM8 + ITEM13 + ITEM14 + ITEM16 + ITEM20
+DP =~ ITEM5 + ITEM10 + ITEM11 + ITEM15 + ITEM22
+PA =~ ITEM4 + ITEM7 + ITEM9 + ITEM12 + ITEM17 + ITEM18 + ITEM19 + ITEM21
+ITEM6 ~~ ITEM16
+"
+# Estimate models with the default (ML) estimator:
+cfa3 <- cfa(model2, data = MBIdata, estimator = "MLM")
+# Numerical summary of the model:
+summary(cfa3, fit.measures = TRUE, standardized = TRUE)
+modindices(cfa3, standardized = TRUE, sort = TRUE, maximum.number = 10) %>%
+  kable(digits = 3, align = "rclccccc")
+
+# Hae fit-mittarit kahdelle mallille
+fit_model1 <- as.matrix(fitMeasures(cfa2, c("chisq.scaled", "cfi.robust", "tli.robust", 
+                                             "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust")))
+fit_model2 <- as.matrix(fitMeasures(cfa3, c("chisq.scaled", "cfi.robust", "tli.robust", 
+                                             "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust")))
+
+# Muunna fit-mittarit data frameiksi
+ML1 <- as.data.frame(t(fit_model1))
+ML2 <- as.data.frame(t(fit_model2))
+
+# Aseta sarakenimet
+colnames(ML1) <- colnames(ML2) <- c("Chisq", "CFI", "TLI", "RMSEA", "CI lower", "CI upper")
+
+# Yhdistä mallit ja luo taulukko
+fit_table <- rbind(ML1, ML2)
+
+# Aseta rivinimet
+rownames(fit_table) <- c("Model1", "Model2")
+
+# Näytä taulukko
+kable(fit_table, digits = 3, align = "lccccc", booktabs = TRUE, caption = "Comparison of fit")
+
+```
+Timo’s answer: (Edit 7.3: Changed the estimators to robust MLM-values and created a fit comparison table for all the phases of the modeling) With the new model we can see, both CFI and TLI were enhanced slightly, now 0.890 and 0.876. RMSEA is however still quite mediocre, so we look more closely to what can still be in terms of further adjusting. After looking at the misfit indices of model 2, we see what we could try next. The residual covariance of ITEM 1 and ITEM2 is quite tremendous (MI = 78.27, EPC = 0.591), so we create a new model with a parameter combining these two.
+
+
+```{r}
+library(lavaan)
+data = MBIdata
+model3 <- " # CFA model for the burnout:
+EE =~ ITEM1 + ITEM2 + ITEM3+ ITEM6 + ITEM8 + ITEM13 + ITEM14 + ITEM16 + ITEM20
+DP =~ ITEM5 + ITEM10 + ITEM11 + ITEM15 + ITEM22
+PA =~ ITEM4 + ITEM7 + ITEM9 + ITEM12 + ITEM17 + ITEM18 + ITEM19 + ITEM21
+ITEM6~~ITEM16
+ITEM1~~ITEM2
+"
+# Estimate models with the default (ML) estimator:
+cfa4 <- cfa(model3, data = MBIdata, estimator = "MLM")
+# Numerical summary of the model:
+summary(cfa4, fit.measures = TRUE, standardized = TRUE)
+modindices(cfa4, standardized = TRUE, sort = TRUE, maximum.number = 10) %>%
+  kable(digits = 3, align = "rclccccc")
+
+# Hae fit-mittarit kolmelle mallille
+fit_model1 <- as.matrix(fitMeasures(cfa2, c("chisq.scaled", "cfi.robust", "tli.robust", 
+                                             "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust")))
+fit_model2 <- as.matrix(fitMeasures(cfa3, c("chisq.scaled", "cfi.robust", "tli.robust", 
+                                             "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust")))
+fit_model3 <- as.matrix(fitMeasures(cfa4, c("chisq.scaled", "cfi.robust", "tli.robust", 
+                                             "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust")))
+
+# Muunna fit-mittarit data frameiksi
+ML1 <- as.data.frame(t(fit_model1))
+ML2 <- as.data.frame(t(fit_model2))
+ML3 <- as.data.frame(t(fit_model3))
+
+# Aseta sarakenimet
+colnames(ML1) <- colnames(ML2) <- colnames(ML3) <- c("Chisq", "CFI", "TLI", "RMSEA", "CI lower", "CI upper")
+
+# Yhdistä mallit ja luo taulukko
+fit_table <- rbind(ML1, ML2, ML3)
+
+# Aseta rivinimet
+rownames(fit_table) <- c("Model1", "Model2", "Model3")
+
+# Näytä taulukko
+kable(fit_table, digits = 3, align = "lccccc", booktabs = TRUE, caption = "Comparison of fit")
+
+```
+Timo's answer: (Edit 7.3: Once, again here's a fit comparison table with robust estimators) Model 3 looks once again better than the previous one. CFI is 0.914 and TLI 0.9 so they are slowly but steadily moving towards an ideal range, but still not quite there. Looking at the RMSEA, with a value of 0.060, we are also moving towards the optimal value of <0.05. Checking once again the misfit indices of the new model, we see that the first factor “Emotional exhaustion” correlates very strongly with the contents of ITEM12 and ITEM10 correlates with ITEM11. We take note of the latter for the next model, and we feature a new parameter combining the two variables.
+```{r}
+library(lavaan)
+data = MBIdata
+model4 <- " # CFA model for the burnout:
+EE =~ ITEM1 + ITEM2 + ITEM3+ ITEM6 + ITEM8 + ITEM13 + ITEM14 + ITEM16 + ITEM20
+DP =~ ITEM5 + ITEM10 + ITEM11 + ITEM15 + ITEM22
+PA =~ ITEM4 + ITEM7 + ITEM9 + ITEM12 + ITEM17 + ITEM18 + ITEM19 + ITEM21
+ITEM6~~ITEM16
+ITEM1~~ITEM2
+ITEM10~~ITEM11
+"
+# Estimate models with the default (ML) estimator:
+cfa5 <- cfa(model4, data = MBIdata, estimator = "MLM")
+# Numerical summary of the model:
+summary(cfa5, fit.measures = TRUE, standardized = TRUE)
+modindices(cfa5, standardized = TRUE, sort = TRUE, maximum.number = 10) %>%
+  kable(digits = 3, align = "rclccccc")
+
+# Hae fit-mittarit neljälle mallille
+fit_model1 <- as.matrix(fitMeasures(cfa2, c("chisq.scaled", "cfi.robust", "tli.robust", 
+                                             "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust")))
+fit_model2 <- as.matrix(fitMeasures(cfa3, c("chisq.scaled", "cfi.robust", "tli.robust", 
+                                             "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust")))
+fit_model3 <- as.matrix(fitMeasures(cfa4, c("chisq.scaled", "cfi.robust", "tli.robust", 
+                                             "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust")))
+fit_model4 <- as.matrix(fitMeasures(cfa5, c("chisq.scaled", "cfi.robust", "tli.robust", 
+                                             "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust")))
+
+# Muunna fit-mittarit data frameiksi
+ML1 <- as.data.frame(t(fit_model1))
+ML2 <- as.data.frame(t(fit_model2))
+ML3 <- as.data.frame(t(fit_model3))
+ML4 <- as.data.frame(t(fit_model4))
+
+# Aseta sarakenimet
+colnames(ML1) <- colnames(ML2) <- colnames(ML3) <- colnames(ML4) <- c("Chisq", "CFI", "TLI", "RMSEA", "CI lower", "CI upper")
+
+# Yhdistä mallit ja luo taulukko
+fit_table <- rbind(ML1, ML2, ML3, ML4)
+
+# Aseta rivinimet
+rownames(fit_table) <- c("Model1", "Model2", "Model3", "Model4")
+
+# Näytä taulukko
+kable(fit_table, digits = 3, align = "lccccc", booktabs = TRUE, caption = "Comparison of fit")
+
+```
+Timo's answer: We can see from the values that the improvements were
+all in all quite minimal, but we are now quite close to the optimal ranges. Chi-square = 403, CFI = 0.924, TLI = 0.913, RMSEA = 0.057. Still further adjusting is needed, if perfection is what we wanted. Still, regarding parsimony, from now on the models are getting a little bit hazy and out of hand, but let’s still do one little adjustment. We see from the indices that the first factor “Emotional exhaustion” is correlating moderately with ITEM12, so we still want to see what happens, when we combine the two.
+```{r}
+library(lavaan)
+data = MBIdata
+model5 <- " # CFA model for the burnout:
+EE =~ ITEM1 + ITEM2 + ITEM3+ ITEM6 + ITEM8 + ITEM13 + ITEM14 + ITEM16 + ITEM20 
+DP =~ ITEM5 + ITEM10 + ITEM11 + ITEM15 + ITEM22
+PA =~ ITEM4 + ITEM7 + ITEM9 + ITEM12 + ITEM17 + ITEM18 + ITEM19 + ITEM21
+ITEM6~~ITEM16
+ITEM1~~ITEM2
+ITEM10~~ITEM11
+EE =~ ITEM12
+"
+# Estimate models with the default (ML) estimator:
+cfa6 <- cfa(model5, data = MBIdata, estimator = "MLM")
+# Numerical summary of the model:
+summary(cfa6, fit.measures = TRUE, standardized = TRUE)
+modindices(cfa6, standardized = TRUE, sort = TRUE, maximum.number = 10) %>%
+  kable(digits = 3, align = "rclccccc")
+```
+
+
+
+```{r}
+```{r}
+# Luo matriisit käyttäen robust-mittareita
+fit_model1 <- as.matrix(fitMeasures(cfa2, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust")))
+fit_model2 <- as.matrix(fitMeasures(cfa3, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust")))
+fit_model3 <- as.matrix(fitMeasures(cfa4, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust")))
+fit_model4 <- as.matrix(fitMeasures(cfa5, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust")))
+fit_model5 <- as.matrix(fitMeasures(cfa6, c("chisq.scaled", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust")))
+
+# Muunna fit-mittarit data frameiksi ja tallenna
+ML1 <- as.data.frame(t(fit_model1))
+ML2 <- as.data.frame(t(fit_model2))
+ML3 <- as.data.frame(t(fit_model3))
+ML4 <- as.data.frame(t(fit_model4))
+ML5 <- as.data.frame(t(fit_model5))
+
+# Aseta sarakenimet
+colnames(ML1) <- colnames(ML2) <- colnames(ML3) <- colnames(ML4) <- colnames(ML5) <- 
+  c("Chisq", "CFI", "TLI", "RMSEA", "CI lower", "CI upper")
+
+# Yhdistä kaikki mallit ja luo taulukko
+fit_table <- rbind(ML1, ML2, ML3, ML4, ML5)
+
+# Aseta rivinimet
+rownames(fit_table) <- c("ML1", "ML2", "ML3", "ML4", "ML5")
+
+# Näytä taulukko
+kable(fit_table, digits = 3, align = "lccccc", booktabs = TRUE, caption = "Comparison of fit")
+
+```
+Timo’s answer: From the values of this final model 5 we can see that this is the best model, if we only look at the values and numbers. However, when we look at the visualizations below, we see that this model is already quite complicated and not perhaps optimal in that sense. However with values CFI = 0.936, TLI = 0.927 and RMSEA = 0.052 we see that we are quite close to satisfying values in these estimates. Factor-loadings look all-in-all good, even though there is one negative correlation in factor 1. With the complete comparison fit table we can clearly see that model 5 is the hands-down the best model, even though we could argue that model 4 has more clarity and could be better in that sense. With the indices above we additionally see, that no strong overlaps are present any longer and further adjusting would be pointless.
+
+```{r}
+library(semPlot)
+semPaths(cfa6, "std", layout = "tree", edge.labe.cex=0.8,
+nCharNodes=6, fade=FALSE, residuals=TRUE)
+semPaths(cfa6, "std", layout = "circle", edge.label.cex = 0.8,
+node.label.cex = 1.2, fade = FALSE, residuals = TRUE,
+equalizeManifests = TRUE)
+```
+
+
