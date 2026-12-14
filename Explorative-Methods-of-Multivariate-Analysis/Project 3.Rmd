@@ -1,0 +1,676 @@
+---
+title: "Assignment 3"
+author: "Timo Rantama"
+date: "2025-11-13"
+output:
+  html_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+# these packages will be automatically loaded:
+library(tidyverse)
+library(readr)
+library(dplyr)
+
+library(FactoMineR) # install.packages("FactoMineR")
+
+conflicted::conflict_prefer("recode", "dplyr")
+conflicted::conflict_prefer("select", "dplyr")
+conflicted::conflict_prefer("filter", "dplyr")
+
+```
+
+
+Let's start by loading the Diamonds-dataset once again.
+
+
+
+# Diamonds (2017)
+
+<https://www.kaggle.com/datasets/shivam2503/diamonds>
+
+This classic data set contains the prices and other attributes of almost 54,000
+diamonds. It's a great dataset for beginners learning to work with data analysis
+and visualization.
+
+This data set is also available in R (ggplot2 package): use `?diamonds` to show
+the meta data.
+
+| Variable | Description                                                                                       |
+|------------------|--------------------------------------------------------------|
+| price    | price in US dollars (\$326--\$18,823)                                                             |
+| carat    | weight of the diamond (0.2--5.01)                                                                 |
+| cut      | quality of the cut (Fair, Good, Very Good, Premium, Ideal)                                        |
+| color    | diamond colour, from J (worst) to D (best)                                                        |
+| clarity  | a measurement of how clear the diamond is (I1 (worst), SI2, SI1, VS2, VS1, VVS2, VVS1, IF (best)) |
+| x        | length in mm (0--10.74)                                                                           |
+| y        | width in mm (0--58.9)                                                                             |
+| z        | depth in mm (0--31.8)                                                                             |
+| depth    | total depth percentage = z / mean(x, y) = 2 \* z / (x + y) (43--79)                               |
+| table    | width of top of diamond relative to widest point (43--95)                                         |
+|          |                                                                
+```{r}
+dfD <- read_csv("diamonds.csv")
+
+glimpse(dfD)
+
+# remove the unnecessary variable:
+dfD <- dfD %>% select(-"...1")
+View(dfD)
+
+cut_levels <- c("Fair", "Good", "Very Good", "Premium", "Ideal") # worst to best
+clarity_levels <- c("I1", "SI2", "SI1", "VS2", "VS1", "VVS2", "VVS1", "IF") # worst to best
+color_levels <- c("D","E","F","G","H","I","J") # best to worst (let's be in line with R)
+dfD <- dfD %>% 
+  mutate(cut = factor(cut, levels = cut_levels, ordered = TRUE),
+         clarity = factor(clarity, clarity_levels, ordered = TRUE),
+         color = factor(color, color_levels, ordered = TRUE)
+         )
+
+glimpse(dfD)
+
+```
+We should conduct two EFA's, one for the numerical, interval-level variables and another one for the categoric variables. Let's do the easy one first. Let's also scale them so that the different scales don't give us unwanted problems. We should not maybe include price-variable, as it can be viewed as a dependent variable, that is, with diamonds it probably correlates too much with all the size-related variables.
+
+
+```{r}
+library(psych)
+
+# Valitse jatkuvat muuttujat (ei price)
+vars_cont <- c("carat", "x", "y", "z", "depth", "table")
+
+dat_cont <- na.omit(dfD[ , vars_cont])
+
+# (valinnainen, mutta suositeltava)
+dat_cont_sc <- scale(dat_cont)
+
+# Parallel-analyysi faktorimäärän arviointiin
+fa.parallel(dat_cont_sc, fa = "fa", fm = "ml")
+
+
+```
+
+
+
+
+Parallel analysis suggests that only one factor has an eigenvalue of over 1.0 Let's try that.
+
+
+```{r}
+# Oletetaan että parallel-analyysi ehdottaa 1–2 faktoria.
+# Vaihda nfactors sen mukaan, mitä näet.
+efa_cont <- fa(dat_cont_sc, 
+               nfactors = 1,      # ← muuta jälkeenpäin parallelin mukaan
+               fm = "ml",
+               rotate = "oblimin")
+
+print(efa_cont, sort = TRUE)
+
+```
+
+Seems good, except for the depth and table -variables. Lets see what two factors would hold for us. Communalities are almost good (close to 1.0) for all except these ones. Proportion var is a hefty 0.65, which means that it explains 65 % of the variation in these variables. Eigenvalue for this one factor is 3.89 which exceeds the Kaiser criterion by a mile. 
+
+
+
+
+```{r}
+# Oletetaan että parallel-analyysi ehdottaa 1–2 faktoria.
+# Vaihda nfactors sen mukaan, mitä näet.
+efa_cont <- fa(dat_cont_sc, 
+               nfactors = 2,      # ← muuta jälkeenpäin parallelin mukaan
+               fm = "ml",
+               rotate = "oblimin")
+
+print(efa_cont, sort = TRUE)
+
+```
+
+Yeah, well it pushes depth into its own factor, but he have no use for it. This two factor model explains all of the variance and even though both factors's eigenvalues are over the Kaiser criterion of 1.0, we have no use for the second factor. We should just use the variable on its own, as there is no point in a factor containing only one variable :). So lets conclude that x-, y-, z- and carat variables fit pretty nicely into one factor, which we could probably name "Size". Furthermore, we should just use depth and table separately, as no latent factors are behind those variables.
+
+Compared to PCA of last week, we came up with two distinct principal components, one for the size and one for the depth and table. I would probably use the second PC there, but not with factor analysis. Even though depth represents fully the second factor and table loads negatively (quite mildly though) there, I can't really think of any use case scenarios for this second factor, while with PC it could help with visualization. 
+
+Now let's check the categoric variables with another EFA, now tailored for ordinal variables. Maybe we should change them to numeric (I tried with ordered but for some reason it didn't seem to work). 
+
+
+```{r}
+library(psych)
+
+# 1) Luodaan numeeriset versiot ordinaalisista muuttujista  ----
+
+dfD$cut_n <- as.numeric(factor(dfD$cut,
+                               levels = c("Fair", "Good", "Very Good", "Premium", "Ideal"),
+                               ordered = TRUE))
+
+dfD$color_n <- as.numeric(factor(dfD$color,
+                                 levels = c("J","I","H","G","F","E","D"),
+                                 ordered = TRUE))
+
+dfD$clarity_n <- as.numeric(factor(dfD$clarity,
+                                   levels = c("I1","SI2","SI1","VS2","VS1","VVS2","VVS1","IF"),
+                                   ordered = TRUE))
+
+# 2) Data EFA:an  ----
+
+dat_cat <- na.omit(dfD[, c("cut_n", "color_n", "clarity_n")])
+
+# 3) Parallel-analyysi (usein ehdottaa 1 faktoria)  ----
+
+fa.parallel(dat_cat, fa = "fa", fm = "ml")
+
+# 4) EFA – oletetaan 1 faktori (vaihda jos parallel sanoo muuta)  ----
+
+efa_cat <- fa(dat_cat,
+              nfactors = 1,
+              fm       = "ml",
+              rotate   = "oblimin")
+
+print(efa_cat, sort = TRUE)
+
+
+```
+
+I think it's safe to say that there are no latent factors behind these three variables :). 
+
+Ok lets visualize our only factor, first let's count the factor scores:
+
+
+```{r}
+library(psych)
+
+vars_cont <- c("carat", "x", "y", "z", "depth", "table")
+dat_cont <- na.omit(dfD[, vars_cont])
+dat_cont_sc <- scale(dat_cont)
+
+# EFA: n = 1 faktori (1-factor model)
+efa_1 <- fa(dat_cont_sc, nfactors = 1, fm = "ml", rotate = "none")
+
+# Faktoripisteet
+scores_efa <- factor.scores(dat_cont_sc, efa_1)$scores
+dfEFA <- data.frame(scores_efa)
+colnames(dfEFA) <- "EFA_factor1"
+
+```
+
+```{r}
+plot(dfEFA$EFA_factor1, dat_cont$carat,
+     xlab = "EFA Factor 1 (Size factor)",
+     ylab = "Carat",
+     main = "EFA factor vs. carat")
+abline(lm(dat_cont$carat ~ dfEFA$EFA_factor1), lwd = 2)
+
+```
+The line is pretty straightforward, so I think the factor has its merits in explaining the size :). Let's visualize a more interesting comparison, the factor scores with the price. 
+
+```{r}
+plot(dfEFA$EFA_factor1, dfD$price,
+     xlab = "EFA Factor 1 (Size factor)",
+     ylab = "Price (USD)",
+     main = "Price vs. EFA Size Factor",
+     pch = 19, col = rgb(0,0,0,0.15))
+
+abline(lm(dfD$price ~ dfEFA$EFA_factor1), col="red", lwd = 2)
+
+```
+
+I think that there is real correlation, but its not always the case. There are outliers that are really expensive, but they are not the biggest ones. They probably have better cuts or depths or clarity levels. All the way to the right we can see the biggest diamond, which is not even close to being the most expensive. Very interesting. 
+
+```{r}
+pairs(dat_cont,
+      col = colorRampPalette(c("blue", "red"))(100)[as.numeric(cut(dfEFA$EFA_factor1, 100))],
+      pch = 19,
+      main = "Scatterplot matrix colored by EFA factor score")
+
+```
+Another visualization here. For some reason this is much harder to transcribe, at least to me. The blue color here means smaller size (smaller factor score) and red bigger size in contrast. 
+
+
+I think the biggest pitfalls in EFA are the lack of theoretical knowledge about the subject. With diamonds and with lay-people knowledge about them it's pretty easy to come up with latent structures, but not really with some more abstract subjects such as values or psychological phenomena. It is easy to mess up if you don't know your field. Another challenge could be the different types of variables. I couldn't get EFA to work strictly with those categorical variables, I had to turn them into numeric first. But you have to know which kind of rotations or estimators to use as well.
+
+
+
+
+Ok, let's move to the next exercise.
+
+
+We will download the dataset:
+
+# Airline Passenger Satisfaction (2015)
+
+<https://www.kaggle.com/datasets/teejmahal20/airline-passenger-satisfaction/>
+
+This dataset contains an airline passenger satisfaction survey.
+
+All the "Satisfaction level" variables have the same scale (0:Not
+Applicable;1-5).
+
+| Variable                          | Description                                                                |
+|---------------------------|----------------------------------------------------|
+| id                                | id number of the respondent (1-129880)                                     |
+| Gender                            | Gender of the passengers (Female, Male)                                    |
+| Customer Type                     | The customer type (Loyal customer, disloyal customer)                      |
+| Age                               | The actual age of the passengers                                           |
+| Type of Travel                    | Purpose of the flight of the passengers (Personal Travel, Business Travel) |
+| Class                             | Travel class in the plane of the passengers (Business, Eco, Eco Plus)      |
+| Flight Distance                   | The flight distance of this journey                                        |
+| Inflight wifi service             | Satisfaction level of the inflight wifi service (0:Not Applicable;1-5)     |
+| Departure/Arrival time convenient | Satisfaction level of Departure/Arrival time convenient                    |
+| Ease of Online booking            | Satisfaction level of online booking                                       |
+| Gate location                     | Satisfaction level of Gate location                                        |
+| Food and drink                    | Satisfaction level of Food and drink                                       |
+| Online boarding                   | Satisfaction level of online boarding                                      |
+| Seat comfort                      | Satisfaction level of Seat comfort                                         |
+| Inflight entertainment            | Satisfaction level of inflight entertainment                               |
+| On-board service                  | Satisfaction level of On-board service                                     |
+| Leg room service                  | Satisfaction level of Leg room service                                     |
+| Baggage handling                  | Satisfaction level of baggage handling                                     |
+| Check-in service                  | Satisfaction level of Check-in service                                     |
+| Inflight service                  | Satisfaction level of inflight service                                     |
+| Cleanliness                       | Satisfaction level of Cleanliness                                          |
+| Departure Delay in Minutes        | Minutes delayed when departure                                             |
+| Arrival Delay in Minutes          | Minutes delayed when Arrival                                               |
+| satisfaction                      | Airline satisfaction level(satisfied, neutral or dissatisfied)             |
+
+```{r}
+dfA <- read_csv("airline.csv")
+
+glimpse(dfA)
+View(dfA)
+
+dfA <- dfA %>%
+  mutate(across(where(is.character), as.factor))
+
+glimpse(dfA)
+
+# some initial ways of looking at the (numeric) data:
+summary(dfA)
+
+dfA %>%
+  select(where(is.numeric)) %>%
+  select(-id) %>%
+  pivot_longer(cols = everything()) %>%
+  ggplot(aes(value)) + facet_wrap("name", scales = "free") +
+  #geom_histogram()
+  geom_bar()
+
+```
+Ok good. Let's create a new dataset for the variables that have to do with customer satisfaction:
+
+```{r}
+sat_vars <- c(
+  "Inflight wifi service",
+  "Departure/Arrival time convenient",
+  "Ease of Online booking",
+  "Gate location",
+  "Food and drink",
+  "Online boarding",
+  "Seat comfort",
+  "Inflight entertainment",
+  "On-board service",
+  "Leg room service",
+  "Baggage handling",
+  "Checkin service",
+  "Inflight service",
+  "Cleanliness"
+)
+library(psych)
+
+sat <- dfA[ , sat_vars]
+
+```
+
+
+Let's remove the zeros. 
+
+```{r}
+# poista rivit, joissa jokin näistä on 0
+sat <- sat[rowSums(sat == 0, na.rm = TRUE) == 0, ]
+
+# poista myös NA:t varmuuden vuoksi
+sat <- na.omit(sat)
+
+```
+
+```{r}
+# Parallel-analyysi: ehdottaa faktorimäärän
+fa.parallel(sat, fa = "fa", fm = "ml")
+
+```
+
+Parallel analysis suggests that we should have five factors. Let's try that first. 
+
+
+```{r}
+efa_sat <- fa(sat,
+              nfactors = 5,     # muuta sen mukaan mitä parallel näyttää
+              fm       = "ml",
+              rotate   = "oblimin")  # oblimin = faktorit saavat korreloida
+
+print(efa_sat, sort = TRUE)
+
+```
+I think that we only have three good and distinct factors. Even though the eigenvalue of the fourth one exceeds 1.0 and it explains 14 % of the variation, there is no clear theoretical structure to it in terms of variables, as the loadings are pretty nonexistent. The three first factors explain 81 % of the variation anyway, which is a hefty number. I think that Factor 1 could be called "inflight satisfaction or comfort" (doesn't include service, but material things), the second factor (or ML3) on the other hand could be clearly called "service quality" and the third one (or ML2) "logistics/schedule convenience". These are pretty clear, all the variables fit into their own factors pretty nicely.  
+
+
+Let's create the visualizations along with some categoric variables.
+
+```{r}
+scores <- factor.scores(sat, efa_sat)$scores
+scores <- as.data.frame(scores)
+
+# Nimeä mukavasti
+colnames(scores) <- c("F1_comfort", "F2_servicequality", "F3_logistics")
+
+```
+
+```{r}
+scores$Class <- dfA$Class[ rownames(scores) ]
+
+```
+
+```{r}
+library(ggplot2)
+
+ggplot(scores, aes(x = Class, y = F1_comfort, fill = Class)) +
+  geom_boxplot() +
+  labs(title = "Factor 1 (Comfort) by Class",
+       x = "Class",
+       y = "Comfort factor score") +
+  theme_minimal()
+
+```
+It doesn't work because we removed the zeros from the original dataset and the class has now a different number of rows. Let's fix this.
+
+```{r}
+sat_vars <- c(
+  "Inflight wifi service",
+  "Departure/Arrival time convenient",
+  "Ease of Online booking",
+  "Gate location",
+  "Food and drink",
+  "Online boarding",
+  "Seat comfort",
+  "Inflight entertainment",
+  "On-board service",
+  "Leg room service",
+  "Baggage handling",
+  "Checkin service",
+  "Inflight service",
+  "Cleanliness"
+)
+df2 <- dfA[ , c(sat_vars, "Class", "Gender", "Customer Type")]
+
+```
+
+
+```{r}
+df2 <- df2[rowSums(df2[sat_vars] == 0, na.rm = TRUE) == 0, ]
+df2 <- na.omit(df2)
+
+```
+
+
+
+```{r}
+sat_clean <- df2[ , sat_vars]
+
+efa_sat <- fa(sat_clean, nfactors = 3, fm = "ml", rotate = "oblimin")
+scores <- factor.scores(sat_clean, efa_sat)$scores
+scores <- as.data.frame(scores)
+colnames(scores) <- c("F1_comfort", "F2_service", "F3_logistics")
+
+```
+
+```{r}
+scores$Class <- df2$Class
+scores$Gender <- df2$Gender
+scores$CustomerType <- df2$`Customer Type`
+
+```
+
+```{r}
+ggplot(scores, aes(Class, F1_comfort, fill=Class)) + 
+  geom_boxplot() +
+  theme_minimal()
+
+```
+
+Tadaa, now it works. We can see that the business class has the most comfort, as expected, but there are some interesting outliers! I think that there have been some angry customers for some reason :D. Not with eco or eco plus-customers.
+
+Let's try this with some another pair.
+
+
+```{r}
+ggplot(scores, aes(Class, F2_service, fill=Gender)) + 
+  geom_boxplot() +
+  theme_minimal()
+```
+Here the same thing and both genders are quite equal in terms of service quality satisfaction. Once again business class is the best with some outliers. Also now outliers in other classes, angry customers in other words. Finally let's do one more.
+
+
+```{r}
+ggplot(scores, aes(CustomerType, F3_logistics, fill=Gender)) + 
+  geom_boxplot() +
+  theme_minimal()
+```
+Pretty equal in everything! Ok one more.
+
+
+```{r}
+ggplot(scores, aes(CustomerType, F2_service, fill=CustomerType)) +
+  geom_violin() + stat_summary(fun=mean, geom="point")
+```
+This is a pretty informative visualization if you know what to look for. I think loyal customers have actually both more and less satisfaction with service quality, while disloyal customers are more unanimous with their attitudes. Maybe the loyal customers expect more and are thus more often disappointed if something goes wrong, while the disloyal customers don't care that much. 
+
+I think all in all, this was more straight forward than with the diamonds, as we had more useful variables that are pretty much tailored for EFA! Very easy to understand these concepts and compare the factor scores with the categorical variables.
+
+
+
+Ok, let's do the final exercise of the week.
+
+```{r}
+library(readr)
+deca <- read_csv("deca.csv", show_col_types = FALSE)
+str(deca)
+glimpse(deca)
+head(deca, n = 5)
+tail(deca, n = 5)
+View(deca)
+
+```
+
+
+```{r}
+# begin by preparing the data for the analysis:
+# let us take only the variables that will be used in EFA
+# and save them in a different data ("deca10")
+deca10 <- deca %>%
+  # have to use quotes here, because the variable names begin with a number:
+  # (a dangerous naming practice, but I did not want to change those names)
+    select(`100m`: `1500m`) # %>%
+  # no id variable in deca:
+  #  select(-id) %>%
+  # no missing values either:
+  #  na.omit()
+
+# OK, maybe a quick view of those 10 variables before we go fwd with EFA!
+
+# this is a nice trick, and you may vary it easily, e.g., by using a bar plot
+# instead of histogram (and perhaps add some colors, if B/W is too boring) :)
+library(dplyr)
+deca10 %>%
+  pivot_longer(cols = everything()) %>%
+  ggplot(aes(value)) + facet_wrap("name", scales = "free") +
+  geom_histogram(bins = 5) # note the bins! just experiment to find a good one!
+
+```
+
+```{r}
+# good time to load the relevant package:
+library(psych) 
+
+# scree plot comes from this function:
+fa.parallel(deca10)
+# (interesting error messages appear, but they are only warnings - you may guess
+# which pitfalls or challenges they are related to!)
+```
+Ok we got the Heywood case! Which means that maybe there's a problem of multicollinearity or too many factor options. Parallel analysis suggests 2 factors anyway. 
+
+```{r}
+EFA1 <- fa(deca10, nfactors = 3, fm = "ML")
+
+# look at the resulting R object - it consists of over 50 parts:
+names(EFA1)
+# luckily, we do not need to study all those parts in detail!
+# (but they are there, in case you will need something specific)
+```
+
+```{r}
+# focus on the most important part of the result, the rotated factor matrix:
+print(EFA1)
+# (cannot avoid getting also those less interesting parts of the output)
+```
+
+Ok, clearly the first factor somewhat represents the "sprint"-related running events, while the second factor is tied to the "throwing sports" (interestingly not javelin though). The last factor is pretty distinct as it is the one the hold the only "endurance" discipline of the decathlon. We can see that 400m also loads mildly into that factor, even though it's not a true endurance sport but it's not 100m sprint either. We could also need another factor for the jumping sports (probably pole vault wouldn't load into that either). Don't know what could be done with javelin though :D. Looking at the communalities (h2) we can see that javelin and pole vault are the least functional variables in these factor rotation resultsm while long jump is not that much better either. 1500m interestingly on the other hand has the best communality and next would be 100m. u2 results show that javelin and pole vault have the most unexplained variance in them (by the factors). 
+
+The final column, com explains that how many factors does the variable load to. 1 would be that it clearly loads into one factor, while everything closer to 2 conveys lack of clarity about where the variable should be placed. We can see that with long jump, 400m (because it loads into two factors properly). Hurdles is also interesting, can't really explain why the com is so high with that one. 
+
+
+```{r}
+heading <- "DECA: Exploratory Factor Analysis"
+# let's visualize the factor matrix (the most of it, anyway)
+fa.diagram(EFA1, cut = 0, simple = TRUE, sort = TRUE, main = heading)
+
+# or, to reveal some cross-loadings:
+fa.diagram(EFA1, cut = 0.2, simple = FALSE, sort = TRUE, main = heading)
+# (this seems to affect also how the factor correlations are shown)
+```
+Ok, cool. I wouldn't call that last one factor though, should just use the 1500 sport on its own :). 
+
+
+```{r}
+EFA2 <- fa(deca10, nfactors = 5, fm = "ML", rotate = "varimax", scores = "regression")
+
+EFA2
+```
+
+I wanted to try the three factors again with a different rotation to see what we get. Pretty similar results, don't know what to think about the third factor though. At least long jump is now included in something! Maybe the third factor could be an indicator of what the decathlon athletes like the most. Everyone knows that they hate the 1500m as it is the last sport of the events :D. And we can see that with the -0.9 loading. Let's try 4 or 5 factors, I want to see if we can fit javelin or pole vault into some factor. Let's also try promax rotation for fun.
+
+
+```{r}
+EFA4_promax <- fa(deca10,
+                  nfactors = 4,
+                  fm = "ml",
+                  rotate = "promax",
+                  scores = "regression")
+
+EFA4_promax
+
+```
+
+Hey, we have something (almost for the javelin). Here it loads into the same factor with long jump, 400m and hurdles (100m too). Communality still very low. Pole vault is still the alien. Now finally with five factors.
+
+
+```{r}
+EFA4_geomin <- fa(deca10,
+                  nfactors = 5,
+                  fm = "ml",
+                  rotate = "geominT",   # T = oblique version
+                  scores = "regression")
+
+EFA4_geomin
+
+```
+
+Still nothing for pole vault but javelin has it's own factor now! We can be happy (even though it makes the point that it still a distinct sport that doesn't correlate very well with anything). I think those two events are distinct in a way that they require precise technique, without that the athlete doesn't go very far in those sports. With discus or shot put you can use your power more and get decent results, but that doesn't really help in javelin or pole vault that much. 
+
+Ok one more. 
+
+```{r}
+EFA5_oblimin <- fa(deca10,
+                  nfactors = 5,
+                  fm = "ml",
+                  rotate = "oblimin",
+                  scores = "regression")
+
+EFA5_oblimin
+```
+
+Let's rename these and bind them to the data.
+
+```{r}
+fscores <- as.data.frame(factor.scores(deca10, EFA5_oblimin)$scores) %>%
+  rename(Endurance = ML3,
+         Speed = ML1,
+         Strength = ML2,
+         Javelinfactor = ML4, 
+         Finesse = ML5) 
+
+View(fscores)
+
+# FINALLY, add those scores as new variables in the ORIGINAL DATA:
+deca <- cbind(deca, fscores)
+View(deca)
+
+# and then, continue the exploration and analysis... :)
+```
+
+
+Let's do some final visualizations to compare the factor scores with something. 
+
+
+
+```{r}
+ggplot(deca, aes(x = Height, y = Speed)) +
+  geom_point(alpha = 0.6) +
+  geom_smooth(method = "loess") +
+  theme_minimal() +
+  labs(title = "Speed factor vs Height",
+       x = "Height",
+       y = "Speed factor score")
+
+```
+
+Interestingly the tallest ones are the fastest? While the ones between 183 - 190cm the slowest? Probably they are the heaviest guys? 
+
+```{r}
+ggplot(deca, aes(x = Weight, y = Strength)) +
+  geom_point(alpha = 0.6) +
+  geom_smooth(method = "loess") +
+  theme_minimal() +
+  labs(title = "Strength vs Weight")
+
+```
+This is pretty straightforward. The heaviest guys have the most strength. There are interesting outliers. Someone who is "only" 90kg is the third strongest.
+
+
+```{r}
+ggplot(deca, aes(x = Weight, y = Speed, color = Endurance)) +
+  geom_point(alpha = 0.8) +
+  scale_color_viridis_c() +
+  theme_minimal() +
+  labs(title = "Speed vs Weight (color = Endurance)")
+
+```
+
+This is interesting! All the way to the upperleft corner, someone who is the lightest, is one of the fastest and one of the most endurant. The fastest one is about 78kg light but not the most endurant. The heaviest guy is not the slowest on the right and not the least endurant. 
+
+Ok one more.
+
+```{r}
+library(corrplot)
+
+corr_data <- deca %>%
+  select(Height, Weight, Speed, Strength, Endurance, Finesse, Javelinfactor)
+
+corrplot(cor(corr_data), method = "color", addCoef.col = "black")
+
+```
+Yeah, strength correlates with heigh and weight. Finesse with speed. Endurance doesn't correlate with anything. 
+
+Ok, I think we are done for today. These exercises were really interesting.
+
+
+
