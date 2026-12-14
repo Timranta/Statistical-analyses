@@ -1,0 +1,386 @@
+---
+title: "Missing Data / Week 3"
+author: "Timo Rantama, University of Helsinki"
+date: "Spring 2025"
+output:
+  pdf_document:
+    toc: true
+  html_document:
+    toc: true
+    theme: united
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+# sometimes it is useful to load all packages at the beginning :-)
+pacman::p_load(tidyverse, haven, mice, naniar)
+```
+
+
+
+We start with simple examples from the FIMD book. After that, we will move on to the EVS/WVS data.
+
+# FIMD: airquality
+
+Let's recall the basics of our small data set. We have 153 observations and 6 variables. From `str()` we can see that one of the variables type is numeric and all others are integers. Variables Ozone and Solar.R have missing observations.
+
+```{r aq-basics}
+summary(airquality)
+str(airquality)
+dplyr::glimpse(airquality)
+```
+
+## Listwise deletion (or complete-case analysis)
+
+Recall week 1 we had a regression model (`fitCC <- lm(Ozone ~ Wind + Solar.R, data = airquality)`). The method how we fitted the model was listwise deletion (or complete-case analysis):
+
+```{r aq-CC}
+fitCC <- lm(Ozone ~ Wind + Solar.R, data = airquality)
+summary(fitCC)
+```
+
+
+
+
+## Pairwise deletion (or available-case analysis)
+
+Pairwise deletion is not available in `lm()` function. There are `lavaan` package and also `regtools` package seems to allow pairwise deletion in multiple regression. 
+
+```{r aq-AC}
+data <- airquality[, c("Ozone", "Solar.R", "Wind")]
+
+# calculate means
+mu <- colMeans(data, na.rm = TRUE)
+
+# calculate correlations
+cv <- cov(data, use = "pairwise")
+# other options
+cov(data, use = "complete")
+#cov(data, use = "all")
+cov(data, use = "na.or.complete")
+
+```
+
+Now we will fit our model with Lavaan package 
+
+```{r aq-AC-cont}
+library(lavaan)
+fitAC <- lavaan("Ozone ~ 1 + Wind + Solar.R
+              Ozone ~~ Ozone",
+             sample.mean = mu, sample.cov = cv,
+             sample.nobs = sum(complete.cases(data)))
+summary(fitAC)
+```
+
+
+The pairwise deletion or available-case analysis is straightforward and utilizes all available information. Under the assumption of MCAR (Missing Completely at Random), it provides consistent estimates of means, correlations, and covariances. However, it has some drawbacks. The estimates can be biased if the data are not MCAR, and the covariance or correlation matrix may not be positive definite, which is essential for most multivariate procedures. These issues are more pronounced with highly correlated variables. Additionally, determining the appropriate sample size for calculating standard errors is unclear, and using the average sample size results in standard errors that are too small. Pairwise deletion also requires numerical data that approximate a normal distribution, whereas in practice, we often have mixed types of variables. (Van Buuren, 2018.)
+
+While using all available information is a good idea, proper analysis of the pairwise matrix necessitates sophisticated optimization techniques and special formulas for calculating standard errors, which reduces its practicality. Pairwise deletion is most effective when the data approximate a multivariate normal distribution, correlations between variables are low, and the MCAR assumption is plausible. It is not recommended for other situations. (Van Buuren, 2018.)
+
+
+## Mean imputation
+
+In airquality data we have missing values in variables Ozone and Solar.R. Next we will impute these variables with mean in using `mice` package. But first, please have a look at the documentation of the `mice()` function. You can first focus on the arguments: `data`, `method`, `m` and `maxit`. 
+
+```{r aq-mean-imp}
+#library("mice")
+impMean <- mice(airquality, method = "mean", m = 1, maxit = 1)
+
+# print imputed values
+impMean$imp
+
+# descriptive for original data; yes means are the same
+summary(airquality)
+```
+
+
+## Regression imputation
+
+```{r aq-regression-imp}
+# Fit a model from the observed data
+fitRI <- lm(Ozone ~ Solar.R, data = airquality)
+# Calculate predictions
+pred <- predict(fitRI, newdata = ic(airquality)) # note function ic()
+# If both Solar.R available then regression model will give prediction and that
+# can serve as a replacement value
+```
+
+The FIM book also includes an example of regression imputation with a mice package (and a nice plot):
+
+```{r aq-regimp-mice}
+data <- airquality[, c("Ozone", "Solar.R")]
+imp <- mice(data, method = "norm.predict", seed = 1,
+           m = 1, print = FALSE)
+xyplot(imp, Ozone ~ Solar.R)
+```
+
+As we can see, so regression imputation is relatively straightforward to implement with standard statistical software and does not require complex algorithms. It also uses existing relationships in the data to predict missing values, helping to maintain the underlying structure and correlations between variables and it might help reduce bias that might occur if missing data were simply ignored or imputed using less sophisticated methods.
+
+On the other hand,  it tends to underestimate the variability in the data because it imputes values that are on the regression line, leading to a loss of natural variability and potentially biased statistical inferences. If the model used for imputation is misspecified or if there is a significant amount of missing data, regression imputation can introduce bias into the dataset. Regression imputation assumes a linear relationship between variables, which may not always be the case, potentially leading to inaccurate imputations if the actual relationships are non-linear. Quite often regression imputation is performed as a single imputation, which does not account for the uncertainty of the missing values and can underestimate the standard errors, leading to overly confident conclusions.
+
+
+# EVS/WVS data
+
+Load data from last week. Recall, that you also have the code book we produced last week.
+
+```{r evs-load-data}
+load("C:/Users/ranta/Desktop/Opiskelujutut/Missing Data/week2data.RData")
+```
+
+Our plan is as follows: to experiment with different simple methods for missing values. I have chosen to explore the variable **v133: democracy: governments tax the rich and subsidize the poor (Q39A)** The scale for this variable is from 0 = 'it is against democracy [DO NOT READ OUT]' to 10 = 'an essential characteristic of democracy'. The missingness is marked with negative values in the data.
+
+(Note. The data also contains the variable v133_11c: MODIFIED (cat. 0 displayed): democracy: governments tax the rich and subsidize the poor (Q39A), which we ignore here.)
+
+**Discrete and continuous variables** are two types of quantitative variables: Discrete variables represent counts/categories and continuous variables represent measurable amounts. Variable v133 can be both. The underlying is an issue/phenomenon that is of continuous type, but the measurement scale of 0 to 10 used is of category type. It is of course important to take into account the type of variable when calculating key figures or fitting a model.
+
+```{r evs-v133-tabs}
+# table for variable v133
+table(week2data$v133, useNA = "ifany")
+# structure of variable v133
+str(week2data$v133)
+```
+
+A step back, what kind of missingness codes were there? 
+
+| Value | Value label              |
+|------:|:-------------------------|
+|-10    | = multiple answers Mail  |
+| -9    | = no follow-up           |
+| -8    | = follow-up non response |
+| -5    | = other missing          |
+| -4    | = item not included      |
+| -3    | = not applicable         |
+| -2    | = no answer              |
+| -1    | = don't know             |
+
+Note e.g. value -4 that is 'item not included'. Perhaps some recoding is needed or how to continue?
+
+
+```{r evs-v133-mis}
+# Missingness codes in the data: -10, -9, -8,  -4 and -3 ignored; we have -10, -4, -2, -1
+# A new variable v133_m2: code -5, -2 as missing, but we leave -4 and -10 for now 
+week3data <- week2data %>%
+  mutate(v133_m2 = replace(v133, v133 %in% c(-2, -1), NA))
+
+# check
+table(week3data$v133_m2, useNA = "ifany")
+# negative values: -10 & -4 remains in the data and that should be taken into account later...
+```
+
+Before imputing, let's plot the distribution of the variable v133_m2.
+
+```{r evs_v133_m2_plot}
+week3data %>% 
+  filter(!is.na(v133_m2)) %>% 
+  #filter(v133_m2 != -4 & v133_m2 != -10)) %>% 
+  ggplot(., aes(v133_m2)) +  
+  geom_bar(color = "#000000", fill = "#0099F8") +
+  ggtitle("Variable v133_m2 distribution") +
+  theme_classic() +
+  theme(plot.title = element_text(size = 18))
+```
+
+
+## Single imputation: mean and mode imputation
+
+First, let's calculate some basic descriptives  for our variable. Through various trials, I found that using the haven package in the input produced its own extra element in the structure, i.e. if you look at the data structure with the `str()` command, you can detect missing values in the output (e.g. @ na_range,  @ na_values). This was mentioned in last week's demofile. The `zap_missing()` command removes these from the structure.
+
+```{r evs-neg-values}
+# note neg. values
+summary(week3data$v133_m2)
+mean(week3data$v133_m2, na.rm = TRUE)
+
+# we use zap_missing(), then filter -4 and -10 values out and finally calculate mean
+week3data <- week3data %>%
+  mutate(v133_m3 = zap_missing(v133_m2))
+
+week3data %>% 
+  #mutate(v133_m3 = zap_missing(v133_m2)) %>% 
+  filter(v133_m3 != -4 & v133_m3 != -10) %>% 
+  summarise(mean=mean(v133_m3, na.rm = TRUE))
+```
+
+
+```{r evs-impute}
+# Impute mean and mode
+
+# First, select the variable and filter out -10, -4 and NA
+filtered_data <- week3data %>%
+  #mutate(v133_m3 = zap_missing(v133_m2)) %>%
+  select(v133_m3) %>%
+  filter(v133_m3 != -4 & v133_m3 != -4 & !is.na(v133_m3))
+
+# Calculate mode
+mode_value <- filtered_data %>%
+  count(v133_m3) %>%
+  top_n(1, n) %>%
+  pull(v133_m3)
+
+# Calculate mean
+mean_value <- filtered_data %>%
+  summarise(mean_value = mean(v133_m3, na.rm = TRUE)) %>%
+  pull(mean_value)
+
+# Imputing values into the original data
+week3data <- week3data %>%
+  mutate(
+    v133_m3_mode_imputed = if_else(is.na(v133_m3), mode_value, v133_m3),
+    v133_m3_mean_imputed = if_else(is.na(v133_m3), mean_value, v133_m3)
+  )
+
+# original variable
+table(week3data$v133_m2, useNA = "ifany")
+# mode imputed variable
+table(week3data$v133_m3_mode_imputed, useNA = "ifany")
+# mean imputed variable
+table(week3data$v133_m3_mean_imputed, useNA = "ifany")
+
+```
+
+Save week 3 data.
+```{r evs-save-data}
+save(week3data, file = "C:/Users/ranta/Desktop/Opiskelujutut/Missing Data/week3data.RData")
+```
+
+# Your turn
+## Weekly task
+
+Use your own subset of EVS/VWS data and use simple methods as above. In particular, consider measurement scales, possible different forms of missingness and be sure to make use of the documentation, both as a theory and as a tool. Remember also that there are many different ways of doing the same things in the R program. An interesting package could be, for example `naniar` package: <https://cran.r-project.org/web/packages/naniar/vignettes/>
+Once again, make the best use of the possibilities offered by R and also try to comment on the results you get. Submit your report to Moodle.
+
+
+Timo's answer: Choosing variable 38 for this exercise (how much control over your life). First, checking what kind of labels are there and how many missing answers. It seems that here both -2 and -1 represent missingness and there's a total amount of 144 of them. In the example above I didn't understand why you just can't turn all the negative values to NA's. Like this sentence: "Note e.g. value -4 that is 'item not included'. Perhaps some recoding is needed or how to continue?" I'm not sure of the reason why I should filter some of these out and leave some there. Perhaps I'll ask about it in the lecture :). But for this reason I decided to do no filtering in the following assignment, because I didn't know why to do it. 
+
+```{r}
+# table for variable v38
+table(week2data$v38, useNA = "ifany")
+# structure of variable v38
+str(week2data$v38)
+attr(week2data$v38, "labels")
+```
+Timo's answer: Here just simply shaping the -2 and -1 to NA's and looking if everything went correctly. It seems so, even the graph looks good. 
+
+```{r}
+week3datamyturn <- week2data %>%
+  mutate(v38_m2 = replace(v38, v38 %in% c(-2, -1), NA))
+
+# check
+table(week3datamyturn$v38_m2, useNA = "ifany")
+```
+```{r}
+week3datamyturn %>% 
+  filter(!is.na(v38_m2)) %>% 
+  ggplot(., aes(v38_m2)) +  
+  geom_bar(color = "#000000", fill = "#0099F8") +
+  ggtitle("Variable v38_m2 distribution") +
+  theme_classic() +
+  theme(plot.title = element_text(size = 18))
+```
+Timo's answer: Counting the mean of the variable, which turns out to be 7.505. Here, as well as in the graph, we can see that the data is heavily distributed to the right. 
+
+```{r}
+summary(week3datamyturn$v38_m2)
+mean(week3datamyturn$v38_m2, na.rm = TRUE)
+
+```
+Timo's answer: With the guidance of AI I crafted this code to fill the NA's with mean_values. Checking if everything went correctly. It seems so, there are now 144 (the number of missing data in the first place) answers with the value 7.505 in them. 
+
+```{r}
+# Laske keskiarvo, jossa NA-arvot on poistettu
+mean_value <- mean(as.numeric(week3datamyturn$v38_m2), na.rm = TRUE)
+
+# Korvataan NA-arvot keskiarvolla
+week3datamyturn <- week3datamyturn %>%
+  mutate(v38_m2_meanimputed = coalesce(as.numeric(v38_m2), mean_value))
+
+# Näytä tulos
+summary(week3datamyturn$v38_m2_meanimputed)
+table(week3datamyturn$v38_m2_meanimputed)
+```
+Timo's answer: Next I wanted to do the same with mode of the variable. The mode seems to be 8 and we can see that there are now 144 more answers in 8 when you compare it to the previous table. 
+```{r}
+# Laske moodi
+mode_value <- week3datamyturn %>%
+  mutate(v38_m2_numeric = as.numeric(v38_m2)) %>%
+  count(v38_m2_numeric) %>%
+  arrange(desc(n)) %>%
+  slice(1) %>%
+  pull(v38_m2_numeric)
+
+# Korvataan NA-arvot moodilla
+week3datamyturn <- week3datamyturn %>%
+  mutate(
+    v38_m2_modeimputed = coalesce(as.numeric(v38_m2), mode_value)  # Korvataan NA moodilla
+  )
+
+# Näytä tulos
+summary(week3datamyturn$v38_m2_modeimputed)
+
+# Näytä moodi
+cat("Mode: ", mode_value, "\n")
+
+# Näytä taulukko korvatuista arvoista
+table(week3datamyturn$v38_m2_modeimputed, useNA = "ifany")
+
+```
+Timo's answer: And finally comparing the three different tables. Everything looks good. 
+
+
+```{r}
+# original variable
+table(week3datamyturn$v38_m2, useNA = "ifany")
+# mode imputed variable
+table(week3datamyturn$v38_m2_modeimputed, useNA = "ifany")
+# mean imputed variable
+table(week3datamyturn$v38_m2_meanimputed)
+```
+
+Timo's answer: As an extra I wanted to try the regression imputations that we already did with the airquality data. I couldn't get it to work with the same codes that we have above. Main issues seemed to be that these variables weren't numeric, rather categoric. And the missing negative values had to be addressed also, as there were no such things in the airquality data. So with the help of AI I we created this chunk of code. I picked the next variable v39 mostly because it seemed to be revolving around the same theme as v38. First checking, if there are also -1 and -2 representing the missingness in v39 as well. I'm not sure if everything went correctly, but I think it looks OK. In the scatterplot and in the final xyplot we can see some imputted values in between the original values from 1-10, so I guess it did in fact do something with the regressions. 
+
+
+```{r}
+# Ladataan dplyr-paketti
+library(dplyr)
+library(haven)
+EVS3 <- read_dta("C:/Users/ranta/Desktop/Opiskelujutut/Missing Data/ZA7500_v5-0-0.dta")
+
+table(EVS3$v38, useNA = "ifany")
+table(EVS3$v39, useNA = "ifany")
+
+# Muunna v38 ja v39 numeerisiksi (jos ne ovat haven_labelled)
+EVS3 <- EVS3 %>%
+  mutate(v38 = as.numeric(v38),
+         v39 = as.numeric(v39)) %>%
+  mutate(v38 = if_else(v38 >= -10 & v38 <= -1, NA_real_, v38),  # Muuttaa arvot -1 ja -10 väliltä NA:ksi
+         v39 = if_else(v39 >= -10 & v39 <= -1, NA_real_, v39))  # Sama v39:lle
+
+# Valitse vain v38 ja v39 imputoitaviksi
+data <- EVS3[, c("v38", "v39")]
+
+# MICE-imputointi käyttäen regression ennusteita
+imp <- mice(data, method = c("norm.predict", "norm.predict"), m = 1, seed = 1)
+
+# Tarkista imputoinnin tulokset
+summary(imp)
+
+# Hae imputoidut tiedot
+completed_data <- complete(imp, action = 1)
+
+# Vertaa alkuperäistä ja imputoitua dataa
+table(is.na(EVS3$v38))
+table(is.na(completed_data$v38))
+
+# Scatter plot imputoiduista arvoista
+ggplot(completed_data, aes(x = v38, y = v39)) +
+  geom_point() +
+  labs(title = "Imputoidut arvot: v38 vs v39", x = "v38", y = "v39") +
+  theme_minimal()
+
+data <- completed_data[, c("v38", "v39")]
+imp <- mice(data, method = "norm.predict", seed = 1,
+           m = 1, print = FALSE)
+xyplot(imp, v38 ~ v39)
+
+```
+
+
