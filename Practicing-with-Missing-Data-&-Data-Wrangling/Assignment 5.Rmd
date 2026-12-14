@@ -1,0 +1,606 @@
+---
+title: "Missing Data / Week 5"
+author: "Timo Rantama, University of Helsinki"
+date: "Spring 2025"
+output:
+  html_document:
+    toc: true
+    theme: united
+  pdf_document:
+    toc: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+# sometimes it is useful to load all packages at the beginning :-)
+pacman::p_load(tidyverse, haven, skimr, labelled, mice, kableExtra, stargazer, lavaan)
+```
+
+# Motivation
+
+Sometimes you may (for one reason or another) need to repeat someone else's (or even your own) analysis. There may be some interesting moments along the way. For this time, we have read the article by Don&Peng (2013) and started working with the data file mentioned in the article. You probably noticed that the numbers in the article did not match those in the data (517 vs. 432). For this time, a slightly pre-edited version of the same data (example_MISSING.sav) is available. Let's first look at the possible reasons for the differences in the data when we import our SPSS dataset into R.
+
+Before this time, you also had the chance to recode the variables in the data. These are now available in the example_MISSINg data file.
+
+In the article, a linear model was fitted to the data, so that there were different types of generated missingness in the data.
+
+# Example data
+
+## Import data
+
+The link to the data provided in the Dong&Peng (2013) article no longer worked. The teacher requested the data from the author and it is available for download for this exercise on Moodle. The data file is in SPSS format and importing it into the R program is our first task. We will call the data an exampledata (\<- this is the one you have been working before this session). On Moodle we have another datafile called exampledata_MISSING that is the article's datafile with generated missing data.
+
+```{r exampledata-import}
+library(haven)
+exampledata <- read_sav("C:/Users/ranta/Desktop/Opiskelujutut/Missing Data/logregdata(peng).sav")
+exampledata_MISSING <- read_sav("C:/Users/ranta/Desktop/Opiskelujutut/Missing Data//exampledata_MISSING.sav")
+
+```
+
+Let's look at some descriptives. We use R package `skim`. First exampledata and then exampledata_MISSING:
+
+```{r}
+skim(exampledata)
+```
+
+If we compare the number of observations with the number reported in the article, we find that there are 517 observations in our data, while the article reports 432 observations. Let's see what happens if we include only the "fully observed" rows.
+
+```{r}
+exampledata <- na.omit(exampledata)
+
+skim(exampledata)
+```
+
+Now the size of our dataset matches the data in the article and also with the exampledata_MISSING.
+
+```{r}
+skim(exampledata_MISSING)
+```
+
+According to the article: we were interested in predicting adolescents’ behavioral risk from their gender, intention to drop out from school, family structure, and self-esteem scores. ... For the linear regression model, **gender was coded as 1 for girls and 0 for boys**, **DROPOUT was coded as 1 for yes and 0 for no**, and **FAMSTR was coded as 1 for single-parent families and 0 for intact or step families**. BEHRISK and ESTEEM were coded using participant’s scores on these two scales. Because the distribution of BEHRISK was highly skewed, a natural log transformation was applied to BEHRISK to reduce its skewness from 2.248 to 1.563. The natural-log transformed BEHRISK (or LBEHRISK) and ESTEEM were standardized before being included in the regression model to facilitate the discussion of the impact of different missing data methods.
+
+This means that we have some recoding ahead for us or we can use datafile exampledata_MISSING. The recoded variables in exampledata_MISSING are called GENDER_r, DROPOUT_r and FAMSTRUC_r.
+
+## Recoding
+
+Before this session, you also had the chance to recode the variables in the data. These are now available in the example_MISSINg data file. However, let's use the table to check that the coding has been done correctly.
+
+```{r}
+# GENDER: 1=MALE, 2=FEMALE -> GENDER_r: 1=FEMALE, 0=MALE 
+# DROPOUT: 1=No, 2=Yes -> DROPOUT_r: 1=Yes, 0=No 
+# FAMSTRUC: 1="Intact Family", 2="Step Family", 3="Single Parent" -> FAMSTRUC_r: 1="Single Parent", 0="Intact Family and Step Family"
+
+# Check:
+table(exampledata_MISSING$gender, exampledata_MISSING$GENDER_r, useNA = "ifany")
+table(exampledata_MISSING$dropout, exampledata_MISSING$DROPOUT_r, useNA = "ifany")
+table(exampledata_MISSING$famstruc, exampledata_MISSING$FAMSTRUC_r, useNA = "ifany")
+```
+
+```{r}
+# The natural-log transformed BEHRISK (or LBEHRISK) and ESTEEM were standardized before being included in the regression model to facilitate the discussion of the impact of different missing data methods. R function log() gives by default natural logarithms, log10 computes common (i.e., base 10) logarithms
+
+## BEHRISK
+hist(exampledata_MISSING$behrisk)
+library(e1071) 
+skewness(exampledata_MISSING$behrisk, na.rm = TRUE)
+
+# BEHRISK -> log(BEHRISK) 
+exampledata_MISSING <- exampledata_MISSING %>%  
+  mutate(BEHRISK_log = log(behrisk))
+
+hist(exampledata_MISSING$BEHRISK_log)
+skewness(exampledata_MISSING$BEHRISK_log, na.rm = TRUE)
+
+# Standardize 
+exampledata_MISSING <- exampledata_MISSING %>%  
+  mutate(BEHRISK_log_z = scale(BEHRISK_log),
+         BEHRISK_z = scale(behrisk)) 
+
+# convert
+exampledata_MISSING$BEHRISK_log_z <- as.vector(exampledata_MISSING$BEHRISK_log_z)
+exampledata_MISSING$BEHRISK_z <- as.vector(exampledata_MISSING$BEHRISK_z)
+
+hist(exampledata_MISSING$BEHRISK_log_z)
+hist(exampledata_MISSING$BEHRISK_z)
+
+# ESTEEM
+hist(exampledata_MISSING$selfest)
+exampledata_MISSING <- exampledata_MISSING %>%  
+  mutate(SELFEST_z = scale(selfest))
+
+exampledata_MISSING$SELFEST_z <- as.vector(exampledata_MISSING$SELFEST_z)
+
+hist(exampledata_MISSING$SELFEST_z)
+```
+
+## Linear model
+
+Recall, our goal is to fit a linear regression model. Adolescents’ score on the Behavioral Risk Scale of the HBQ as the dependent variable (BEHRISK) and gender (GENDER), intention to drop out of school (DROPOUT), type of family structure (FAMSTR), and self-esteem score (ESTEEM) as predictors or covariates. According to the article, the regression model fitted to the Adolescent data was:
+
+$$
+BEHRISK\_log\_z = \beta_0 + \beta_1 GENDER\_r + \beta_2 DROPOUT\_r + \beta_3 SELFEST\_z + \beta_4 FAMSTRUC\_r + \varepsilon 
+$$
+
+and when we fit the model, we get
+
+```{r}
+lm1 <- lm(BEHRISK_log_z ~ GENDER_r + DROPOUT_r + SELFEST_z + FAMSTRUC_r, data = exampledata_MISSING)
+summary(lm1)
+```
+
+Now the regression coefficients given by the model should be in accordance with formula (19) of the article. Check!
+
+Timo's answer: They match with the formula 19 of the article.
+
+## Generating missing data
+
+From the article: "The missing data on LBEHRISK and ESTEEM were created under the MAR mechanism. Specifically, the probability of missing data on LBEHRISK was made to depend on EMORISK. And the probability of missing data on ESTEEM depended on FAMSTR.". Missing rates: 20%, 40%, and 60%. This is already done. Missing data was generated and saved in file exampledata_MISSING.
+
+```{r}
+
+# Variables:
+# misbehrisk1 (missing rate 60%), misbehrisk2 (missing rate 40%), misbehrisk3 (missing rate 20%)
+# misselfest1 (missing rate 60%), misselfest2 (missing rate 40%), misselfest3 (missing rate 20%)
+
+
+# This file contains variables misbehriskX and misselfestX in original scale (that is without logarithm and scaling) -> recode again or other way...
+
+# BEHRISK -> log(BEHRISK) 
+exampledata_MISSING <- exampledata_MISSING %>%  
+  mutate(misbehrisk1_log = log(misbehrisk1),
+         misbehrisk2_log = log(misbehrisk2),
+         misbehrisk3_log = log(misbehrisk3)
+         )
+
+# Standardize 
+exampledata_MISSING <- exampledata_MISSING %>%  
+  mutate(misbehrisk1_log_z = scale(misbehrisk1_log),
+         misbehrisk1_z = scale(misbehrisk1),
+         misbehrisk2_log_z = scale(misbehrisk2_log),
+         misbehrisk2_z = scale(misbehrisk2),
+         misbehrisk3_log_z = scale(misbehrisk3_log),
+         misbehrisk3_z = scale(misbehrisk3)
+         ) 
+
+exampledata_MISSING$misbehrisk1_log_z <- as.vector(exampledata_MISSING$misbehrisk1_log_z)
+exampledata_MISSING$misbehrisk1_z <- as.vector(exampledata_MISSING$misbehrisk1_z)
+exampledata_MISSING$misbehrisk2_log_z <- as.vector(exampledata_MISSING$misbehrisk2_log_z)
+exampledata_MISSING$misbehrisk2_z <- as.vector(exampledata_MISSING$misbehrisk2_z)
+exampledata_MISSING$misbehrisk3_log_z <- as.vector(exampledata_MISSING$misbehrisk3_log_z)
+exampledata_MISSING$misbehrisk3_z <- as.vector(exampledata_MISSING$misbehrisk3_z)
+
+
+# ESTEEM
+exampledata_MISSING <- exampledata_MISSING %>%  
+  mutate(misselfest1_z = scale(misselfest1))
+exampledata_MISSING$misselfest1_z <- as.vector(exampledata_MISSING$misselfest1_z)
+
+exampledata_MISSING <- exampledata_MISSING %>%  
+  mutate(misselfest2_z = scale(misselfest2))
+exampledata_MISSING$misselfest2_z <- as.vector(exampledata_MISSING$misselfest2_z)
+
+exampledata_MISSING <- exampledata_MISSING %>%  
+  mutate(misselfest3_z = scale(misselfest3))
+exampledata_MISSING$misselfest3_z <- as.vector(exampledata_MISSING$misselfest3_z)
+
+# Check missingness, eg. 60%
+df <- exampledata_MISSING %>%  
+  select(GENDER_r, DROPOUT_r, FAMSTRUC_r, misbehrisk1_log_z, misselfest1)
+md.pattern(df, rotate.names=TRUE)
+rm(df)
+```
+
+# Missing data methods
+
+## Listwise Deletion Method (LD)
+
+Next, we calculate regression models using three different missingness rates (20%, 40% and 60%) with the LD method.
+
+```{r}
+lm_ld60 <- lm(misbehrisk1_log_z ~ GENDER_r + DROPOUT_r + misselfest1_z + FAMSTRUC_r, data = exampledata_MISSING)
+summary(lm_ld60)
+
+lm_ld40 <- lm(misbehrisk2_log_z ~ GENDER_r + DROPOUT_r + misselfest2_z + FAMSTRUC_r, data = exampledata_MISSING)
+summary(lm_ld40)
+
+lm_ld20 <- lm(misbehrisk3_log_z ~ GENDER_r + DROPOUT_r + misselfest3_z + FAMSTRUC_r, data = exampledata_MISSING)
+summary(lm_ld20)
+```
+
+The results of the three models are combined in a single table, along with the results of the previously calculated model lm1. Below are two options: the first using the stargazer package and the second using the broom&kableExtra packages. The second one could use some more work :-)
+
+Timo's answer: All the results of the models above are pretty close to each other, which conveys that we haven't made any big mistakes along the way. For some reason, 'stargazer' -command didn't seem to work with these models but the 'broom' and 'kableExtra' work.
+
+```{r, results='asis'}
+#library(stargazer)
+
+stargazer(lm1, lm_ld20, lm_ld40, lm_ld60, type = "html", title = "LD: Regression Models Summary")
+```
+
+```{r, results='asis'}
+#library(broom)
+#library(kableExtra)
+
+tidy_lm1  <- tidy(lm1)
+tidy_ld20 <- tidy(lm_ld20)
+tidy_ld40 <- tidy(lm_ld40)
+tidy_ld60 <- tidy(lm_ld60)
+
+combined_results <- bind_rows(
+  tidy_lm1  %>% mutate(model = "lm1"),
+  tidy_ld20 %>% mutate(model = "lm_ld20"),
+  tidy_ld40 %>% mutate(model = "lm_ld40"),
+  tidy_ld60 %>% mutate(model = "lm_ld60")
+)
+
+combined_results %>%
+  kable() %>%
+  kable_styling()
+
+
+```
+
+Compare the results with Table 2 in the article!
+
+Timo's answer: There's some dispersion between my numbers and the estimates in the article (perhaps due to different algorithms), but they are quite close nonetheless. In the article, with 20 % missingness they got -0.434\*\*\* regression for Gender-variable, but I had -0.412. Let's take an another example. With 60 % missingness the article presents -0.191\*\*\* regression between self-esteem and risk behavior, while my estimate is -0.192. Still very close, which entails at least to my knowledge that we are proceeding accordingly. (Edit: Now I'm looking at the right column: When looking at the LD-column, the numbers are actually identical or even more close. So everything went correctly and we are on the same path as the article)\
+\## The MI method
+
+```{r}
+# - - - - - - - - 60% missing  - - - - - - - - 
+df60 <- exampledata_MISSING %>% select(misbehrisk1_log_z, GENDER_r, DROPOUT_r, misselfest1_z, FAMSTRUC_r) 
+
+# Perform multiple imputation
+mice_data60 <- mice(df60, m=60, seed=12345, print=FALSE)
+completed_data60 <- complete(mice_data60, action = 1)
+# Step 2: Analyze imputed dataset
+fit60 <- with(mice_data60, lm(misbehrisk1_log_z ~ GENDER_r + DROPOUT_r + misselfest1_z + FAMSTRUC_r))
+(lm_mi60 <- summary(pool(fit60)))
+
+
+# estimates and other details are available...
+# https://rdrr.io/github/stefvanbuuren/mice/man/pool.table.html
+tbl60 <- summary(fit60)[, c("term", "estimate", "std.error", "statistic", "p.value")]
+tbl60
+pooled.table60 <- pool.table(tbl60, type = "minimal")
+pooled.table60
+```
+
+```{r}
+# - - - - - - - - 40% missing  - - - - - - - - 
+df40 <- exampledata_MISSING %>% select(misbehrisk2_log_z, GENDER_r, DROPOUT_r, misselfest2_z, FAMSTRUC_r)
+
+# Perform multiple imputation
+mice_data40 <- mice(df40, m=60, seed=12345, print=FALSE)
+summary(mice_data40)
+mice_data40$imp
+completed_data40 <- complete(mice_data40, action = 1)
+# Step 2: Analyze imputed dataset
+fit40 <- with(mice_data40, lm(misbehrisk2_log_z ~ GENDER_r + DROPOUT_r + misselfest2_z + FAMSTRUC_r))
+(lm_mi40 <- summary(pool(fit40)))
+```
+
+```{r}
+# - - - - - - - - 20% missing  - - - - - - - - 
+df20 <- exampledata_MISSING %>% select(misbehrisk3_log_z, GENDER_r, DROPOUT_r, misselfest3_z, FAMSTRUC_r)
+
+# Perform multiple imputation
+mice_data20 <- mice(df20, m=60, seed=12345, print=FALSE)
+summary(mice_data20)
+mice_data20$imp
+completed_data20 <- complete(mice_data20, action = 2)
+
+# Step 2: Analyze imputed dataset
+fit20 <- with(mice_data20, lm(misbehrisk3_log_z ~ GENDER_r + DROPOUT_r + misselfest3_z + FAMSTRUC_r))
+(lm_mi20 <- summary(pool(fit20)))
+```
+
+## Full Information Maximum Likelihood Method (FIML)
+
+Article: "For the current study, two models were specified using PROC CALIS: an ordinary least squares regression model without the auxiliary variable EMORISK, and a saturated correlates model that included EMORISK. For the saturated correlates model, EMORISK was specified to be correlated with the four covariates (GENDER, DROPOUT, ESTEEM, and FAMSTR) and the residual for LBEHRISK."
+
+```{r}
+#install.packages("lavaan")
+#library(lavaan)
+
+# - - - - - - - - 60% missing  - - - - - - - - 
+
+# Describe model
+model60 <- '  # regression
+            misbehrisk1_log_z ~ GENDER_r + DROPOUT_r + misselfest1_z + FAMSTRUC_r
+
+            # covariances
+            emorisk ~~ GENDER_r
+            emorisk ~~ DROPOUT_r
+            emorisk ~~ misselfest1_z
+            emorisk ~~ FAMSTRUC_r
+            
+            # residual correlations
+            emorisk ~~ misbehrisk1_log_z
+          '
+
+# Fit model using FIML method
+fit_fiml60 <- sem(model60, data = exampledata_MISSING, missing = "fiml")
+
+
+# print results
+summary(fit_fiml60, fit.measures = TRUE, standardized = TRUE)
+
+
+# check page https://search.r-project.org/CRAN/refmans/semTools/html/auxiliary.html
+# and consider to update fiml model
+#library(semTools)
+```
+
+```{r}
+# - - - - - - - - 40% missing  - - - - - - - - 
+
+# Describe model
+model40 <- '  # regression
+            misbehrisk2_log_z ~ GENDER_r + DROPOUT_r + misselfest2_z + FAMSTRUC_r
+
+            # covariances
+            emorisk ~~ GENDER_r
+            emorisk ~~ DROPOUT_r
+            emorisk ~~ misselfest2_z
+            emorisk ~~ FAMSTRUC_r
+          '
+
+# Fit model using FIML method
+fit_fiml40 <- sem(model40, data = exampledata_MISSING, missing = "fiml")
+
+
+# print results
+summary(fit_fiml40, fit.measures = TRUE, standardized = TRUE)
+```
+
+```{r}
+# - - - - - - - - 20% missing  - - - - - - - - 
+
+# Describe model
+fit_fiml20 <- ' # regression
+                misbehrisk3_log_z ~ GENDER_r + DROPOUT_r + misselfest3_z + FAMSTRUC_r
+
+                # covariances
+                emorisk ~~ GENDER_r
+                emorisk ~~ DROPOUT_r
+                emorisk ~~ misselfest3_z
+                emorisk ~~ FAMSTRUC_r
+              '
+
+# Fit model using FIML method
+fit_fiml20 <- sem(fit_fiml20, data = exampledata_MISSING, missing = "fiml")
+
+# print results
+summary(fit_fiml20, fit.measures = TRUE, standardized = TRUE)
+```
+
+## Expectation Maximization Algorithm (EM)
+
+There are various options for implementing the EM algorithm, including the mice, norm and Amelia packages. Interesting link: <https://search.r-project.org/CRAN/refmans/missMethods/html/impute_EM.html>
+
+```{r}
+# - - - - - - - - 60% missing  - - - - - - - - 
+df60 <- exampledata_MISSING %>% select(misbehrisk1_log_z, GENDER_r, DROPOUT_r, misselfest1_z, FAMSTRUC_r)
+
+# Perform multiple imputation
+EM_imputed_data60 <- mice(df60, method = "norm.predict", m = 5, seed=12345, print=FALSE)
+
+# Select one imputed dataset
+EM_completed_data60 <- complete(EM_imputed_data60, 1)
+
+fit_EM60 <- lm(misbehrisk1_log_z ~ GENDER_r + DROPOUT_r + misselfest1_z + FAMSTRUC_r, data = EM_completed_data60)
+summary(fit_EM60)
+```
+
+```{r}
+# - - - - - - - - 40% missing  - - - - - - - - 
+df40 <- exampledata_MISSING %>% select(misbehrisk2_log_z, GENDER_r, DROPOUT_r, misselfest2_z, FAMSTRUC_r)
+
+# Perform multiple imputation
+EM_imputed_data40 <- mice(df40, method = "norm.predict", m = 5, seed=12345, print=FALSE)
+
+# Select one imputed dataset
+EM_completed_data40 <- complete(EM_imputed_data40, 1)
+
+fit_EM40 <- lm(misbehrisk2_log_z ~ GENDER_r + DROPOUT_r + misselfest2_z + FAMSTRUC_r, data = EM_completed_data40)
+summary(fit_EM40)
+```
+
+```{r}
+# - - - - - - - - 20% missing  - - - - - - - - 
+df20 <- exampledata_MISSING %>% select(misbehrisk3_log_z, GENDER_r, DROPOUT_r, misselfest3_z, FAMSTRUC_r)
+
+# Perform multiple imputation
+EM_imputed_data20 <- mice(df20, method = "norm.predict", m = 5, seed=12345, print=FALSE)
+
+# Select one imputed dataset
+EM_completed_data20 <- complete(EM_imputed_data20, 1)
+
+fit_EM20 <- lm(misbehrisk3_log_z ~ GENDER_r + DROPOUT_r + misselfest3_z + FAMSTRUC_r, data = EM_completed_data20)
+summary(fit_EM20)
+```
+
+# Your turn
+
+## Weekly task
+
+1)  Use the data in the article and
+
+-   check that descriptive statistics provided in the article's section 'Data set' for variables in the exampledata_MISSING datafile are correct
+
+-   calculate a correlation matrix for the variables used in the regression models using three different missingness rates (20%, 40% and 60%)
+
+-   Visualise i.e. draw a scatterplot matrix for the previous case
+
+Timo's answer: Let's start with basic statistics. The first table shows that self-esteem scores ranged from 9.79 to 73.87 with a mean of 50.29 and SD of 10.04, just like the article tells us. The article says also: "Furthermore, among the 432 adolescents, 12.27% (n = 53) indicated an intention to drop out of school; 67.4% (n = 291) were from families with two parents, including those with one step-parent, and 32.63% (n = 141) were from families headed by a single parent." I checked these two variables' percentages separately and we can see that the numbers indeed match, in the second table. AI assisted me with most of the codes in this week's task.
+
+```{r}
+# Lataa tarvittavat paketit
+library(psych)  # Tarkempia kuvailevia tilastoja varten
+
+# Laske kuvailevat tilastot esimerkkidatasta
+desc_stats <- describe(exampledata_MISSING)
+
+# Tulosta kuvailevat tilastot
+print(desc_stats)
+
+# Laske perus tilastot (mean, median, sd jne.)
+basic_stats <- summary(exampledata_MISSING)
+
+# Tulosta perus tilastot
+print(basic_stats)
+
+# Lasketaan jakauma ja prosentit kategoriselle muuttujalle (esim. GENDER)
+dropout_distribution <- table(exampledata_MISSING$dropout)
+
+# Lasketaan prosentit
+dropout_percentage <- prop.table(dropout_distribution) * 100
+
+# Tulostetaan frekvenssit ja prosentit
+print(dropout_distribution)
+print(dropout_percentage)
+
+
+# Lasketaan jakauma ja prosentit kategoriselle muuttujalle 
+FAMSTRUC_r_distribution <- table(exampledata_MISSING$FAMSTRUC_r)
+
+# Lasketaan prosentit
+FAMSTRUC_r_percentage <- prop.table(FAMSTRUC_r_distribution) * 100
+
+# Tulostetaan frekvenssit ja prosentit
+print(FAMSTRUC_r_distribution)
+print(FAMSTRUC_r_percentage)
+```
+
+Timo's answer: Then we proceed to create the correlation matrixes and scatterplots for the models with different amounts of missingness (20, 40 and 60). We can see that the dots increase when going for the models with less missingness. Correlation matrixes are quite much alike, but there's some variation. I would guess that the estimates with the 60% missingness should be the most unstable. It might tell some good things about the assumed estimates if they don't change that much when altering the missingness. At least to my eye there are no or surprising variations and most fall under 0.02 units.
+
+```{r}
+# Lataa tarvittavat paketit
+library(ggplot2)
+library(dplyr)
+
+# Valitse muuttujat, jotka liittyvät eri puuttuvuustasoihin
+df20 <- exampledata_MISSING %>% 
+  select(misbehrisk3_log_z, GENDER_r, DROPOUT_r, misselfest3_z, FAMSTRUC_r)
+
+df40 <- exampledata_MISSING %>% 
+  select(misbehrisk2_log_z, GENDER_r, DROPOUT_r, misselfest2_z, FAMSTRUC_r)
+
+df60 <- exampledata_MISSING %>% 
+  select(misbehrisk1_log_z, GENDER_r, DROPOUT_r, misselfest1_z, FAMSTRUC_r)
+
+
+corr_df20 <- cor(df20, use = "complete.obs")
+corr_df40 <- cor(df40, use = "complete.obs")
+corr_df60 <- cor(df60, use = "complete.obs")
+
+print("Korrelaatiomatriisi 20% puuttuvuudelle:")
+print(corr_df20)
+
+print("Korrelaatiomatriisi 40% puuttuvuudelle:")
+print(corr_df40)
+
+print("Korrelaatiomatriisi 60% puuttuvuudelle:")
+print(corr_df60)
+# Scatterplotit eri puuttuvuustasoille
+
+# 20% puuttuvuus (misbehrisk3_log_z, misselfest3_z)
+ggplot(df20, aes(x = misbehrisk3_log_z, y = misselfest3_z)) +
+  geom_point() +
+  labs(title = "Scatterplot (20% Missingness)", x = "misbehrisk3_log_z", y = "misselfest3_z") +
+  theme_minimal()
+
+# 40% puuttuvuus (misbehrisk2_log_z, misselfest2_z)
+ggplot(df40, aes(x = misbehrisk2_log_z, y = misselfest2_z)) +
+  geom_point() +
+  labs(title = "Scatterplot (40% Missingness)", x = "misbehrisk2_log_z", y = "misselfest2_z") +
+  theme_minimal()
+
+# 60% puuttuvuus (misbehrisk1_log_z, misselfest1_z)
+ggplot(df60, aes(x = misbehrisk1_log_z, y = misselfest1_z)) +
+  geom_point() +
+  labs(title = "Scatterplot (60% Missingness)", x = "misbehrisk1_log_z", y = "misselfest1_z") +
+  theme_minimal()
+
+```
+
+2)  Browse section '6.6 Diagnostics' from the FIMD book (<https://stefvanbuuren.name/fimd/sec-diagnostics.html>). The mice package contains several graphic functions that can be used to gain insight into the correspondence of the observed and imputed data: bwplot(), stripplot(), densityplot() and xyplot(). Try some of these to our Dong&Peng (2013) article's data MI imputations.
+
+Timo's answer: First creating some boxplots for the data handled with the "Expectation Maximization algorithm". Taking the data with 60 % missingness and without imputations and then comparing it with the EM-treatment. There are differences in density, as one would guess. The FIMD book says the following: "Differences between the densities of the observed and imputed data may suggest a problem that needs to be further checked." I don't quite understand this, because of course there should be differences in densities, when the imputed dataset obviously has much more items? Maybe it means that if it looks like the algorithm imputes all the items in some few answers and there are thick densities in just couple places? That could pose a problem.
+
+```{r}
+library(lattice)
+
+# Boxplot vertailemaan alkuperäistä ja imputoitua dataa
+bwplot(misbehrisk1_log_z ~ misselfest1_z, data = df60,
+       main = "Boxplot of misbehrisk1_log_z by misselfest1_z (Original Data)",
+       xlab = "misselfest1_z", ylab = "misbehrisk1_log_z (Original)")
+
+bwplot(misbehrisk1_log_z ~ misselfest1_z, data = EM_completed_data60,
+       main = "Boxplot of misbehrisk1_log_z by misselfest1_z (Imputed Data)",
+       xlab = "misselfest1_z", ylab = "misbehrisk1_log_z (Imputed)")
+
+```
+
+Timo's answer: Next we'll move to stripplots. Let's still keep the df60-dataset but change the variables slightly. "DROPOUT_R" only has two possible answers, which shapes this plot into something else when compared to the previous visualization.
+
+```{r}
+# Stripplot vertailemaan alkuperäistä ja imputoitua dataa
+stripplot(misbehrisk1_log_z ~ DROPOUT_r, data = df60,
+          main = "Stripplot of misbehrisk1_log_z by DROPOUT_r (Original Data)",
+          xlab = "DROPOUT_r", ylab = "misbehrisk1_log_z (Original)")
+
+stripplot(misbehrisk1_log_z ~ DROPOUT_r, data = EM_completed_data60,
+          main = "Stripplot of misbehrisk1_log_z by DROPOUT_r (Imputed Data)",
+          xlab = "DROPOUT_r", ylab = "misbehrisk1_log_z (Imputed)")
+
+```
+
+Timo's answer: Next, let's try xyplot and see how it looks like. In addition, let's take the dataset with 40 % missingness for variation. Now the differences in densities are a little bit smaller but there's good variation in different values which tells that the imputation went smoothly. I had to create complete datasets for the mice-treated items. These codes didn't seem to work for items such as 'mice_data40' for instance.
+
+```{r}
+# XY Plot vertailemaan muuttujia alkuperäisestä ja imputoidusta datasta
+xyplot(misbehrisk2_log_z ~ misselfest2_z, data = df40,
+       main = "Scatter Plot of misbehrisk2_log_z vs misselfest2_z (Original Data)",
+       xlab = "misselfest2_z", ylab = "misbehrisk2_log_z")
+
+xyplot(misbehrisk2_log_z ~ misselfest2_z, data = completed_data40,
+       main = "Scatter Plot of misbehrisk2_log_z vs misselfest2_z (Imputed Data)",
+       xlab = "misselfest2_z", ylab = "misbehrisk1_log_z")
+
+```
+
+Timo's answer: Next, let's try densityplot, this time with 20 % missingness. This even draws a line which might sometimes be nice for further visualization. These graphs look quite alike.
+
+```{r}
+
+# Densityplot vertailemaan alkuperäistä ja imputoitua dataa
+densityplot(~ misbehrisk3_log_z, data = df20,
+            main = "Density Plot of misbehrisk3_log_z (Original Data)",
+            xlab = "misbehrisk1_log_z")
+
+densityplot(~ misbehrisk3_log_z, data = completed_data20,
+            main = "Density Plot of misbehrisk3_log_z (Imputed Data)",
+            xlab = "misbehrisk3_log_z")
+
+```
+
+Timo's answer: Let's do a final boxplot with the dataset of 40% missingness. Everything looks fine. Overall, these tools seem handy, even though I don't quite know the final place and time for applying these. Maybe it will all get clearer later down the line :). 
+
+```{r}
+library(lattice)
+
+# Boxplot vertailemaan alkuperäistä ja imputoitua dataa
+bwplot(misbehrisk2_log_z ~ misselfest2_z, data = df40,
+       main = "Boxplot of misbehrisk2_log_z by misselfest2_z (Original Data)",
+       xlab = "misselfest2_z", ylab = "misbehrisk2_log_z (Original)")
+
+bwplot(misbehrisk2_log_z ~ misselfest2_z, data = completed_data40,
+       main = "Boxplot of misbehrisk2_log_z by misselfest2_z (Imputed Data)",
+       xlab = "misselfest2_z", ylab = "misbehrisk2_log_z (Imputed)")
+
+```
+
+Work week 6 will be an exceptional week in our course. The lecture room is reserved for Tuesday 15 April from 14-17, if you want to go and work. Otherwise, the week is for independent study and we will meet again on the seventh session, Thursday 24 April 2025 from 14-17 in room F3005 of the main building. Materials and guidelines for the sixth week will be uploaded to Moodle by Monday 14.4.
+
+The final session is the presentation of the group work, which involves a discussion of the current state of the group work and the finishing of the final grading matrix. For this session, prepare a short overview of what you have done so far and what you will do in the remaining steps. There is a grading matrix for evaluation (self-assessment and peer review) (see file 'Grading' in Moodle). The matrix has a few items already described. The task is to complete at three other (and unique) evaluation items for each group. Please note that the items to be evaluated can be very practical. Consider your own additions to the evaluation matrix. In the last session, we will work in the spirit of a learning café.
