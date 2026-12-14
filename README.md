@@ -12,7 +12,7 @@ Projects applying a variety of multivariate statistical methods, including Princ
 
 Projects focusing on Exploratory and Confirmatory Factor Analysis (EFA and CFA), Structural Equation Modelling (SEM), model estimation and comparison, and measurement invariance. The analyses include different estimation methods, model fit evaluation, modification indices and cross-validation.
 
-3. Perinteisiä tilastollisia analyysejä
+3. Perinteisiä Tilastollisia Analyysejä
 
 Suomenkielisiä harjoitustöitä eksploratiivisesta faktorianalyysistä, lineaarisesta ja logistisesta regressioanalyysistä sekä tutkimusartikkelin menetelmällisestä tulkinnasta. Analyyseissä käytetään European Social Survey (ESS) -tutkimuksen Suomen aineistoa.
 
