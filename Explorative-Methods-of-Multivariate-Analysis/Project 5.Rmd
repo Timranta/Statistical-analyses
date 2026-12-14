@@ -1,0 +1,1088 @@
+---
+title: "Assignment 5"
+author: "Timo Rantama"
+date: "27.11.2025"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+```
+
+
+Ok let's start by breezing through the supplementary rmd-file. We'll pick the "Airline dataset" first.
+
+```{r}
+library(tidyverse)
+library(readr)
+library(dplyr)
+dfA <- read_csv("airline.csv")
+
+glimpse(dfA)
+View(dfA)
+
+dfA <- dfA %>%
+  mutate(across(where(is.character), as.factor))
+
+glimpse(dfA)
+
+# some initial ways of looking at the (numeric) data:
+summary(dfA)
+
+dfA %>%
+  select(where(is.numeric)) %>%
+  select(-id) %>%
+  pivot_longer(cols = everything()) %>%
+  ggplot(aes(value)) + facet_wrap("name", scales = "free") +
+  #geom_histogram()
+  geom_bar()
+
+```
+
+But let's only pick the numeric variables from this dataset. We will also remove the id-variable, as it would mess up the matrix. We will also make the dataset smaller so that this won't burn my laptop, and we'll scale the variables. :D.
+
+
+
+
+```{r}
+## 1. Poimi vain numeeriset muuttujat dfA:sta
+num_cols <- sapply(dfA, is.numeric)          # TRUE/FALSE vektori
+df_numeric <- dfA[, num_cols, drop = FALSE]  # vain numeeriset sarakkeet
+
+## 2. Poista id-sarake, jos se on mukana
+if ("id" %in% names(df_numeric)) {
+  df_numeric <- df_numeric[, names(df_numeric) != "id", drop = FALSE]
+}
+
+## Tarkista rivien ja sarakkeiden määrä tässä vaiheessa
+nrow(df_numeric)
+ncol(df_numeric)
+
+## 3. Skaalaa numeeriset muuttujat (z-standardointi)
+df_scaled <- scale(df_numeric)               # tulos on matriisi
+df_scaled <- as.data.frame(df_scaled)       # muutetaan takaisin data frameksi
+
+## 4. Ota oikeasti pienempi otos, esim. 2000 havaintoa
+set.seed(123)
+n_sample <- 2000
+
+# varmistetaan, ettei pyydetä enempää kuin rivejä on
+n_sample <- min(n_sample, nrow(df_scaled))
+
+row_idx <- sample(seq_len(nrow(df_scaled)), size = n_sample)
+df_small <- df_scaled[row_idx, , drop = FALSE]
+
+## Tarkista että otos on pienempi
+nrow(df_small)   # pitäisi nyt olla 2000 (tai vähemmän jos dataa oli alle 2000)
+ncol(df_small)
+
+```
+
+
+
+Ok good.
+
+
+
+```{r}
+# Assuming your data is in a data frame 'data_frame'
+# Compute the distance matrix using the default method (Euclidean distance)
+distance_matrix <- dist(df_small)
+
+# You can specify other methods as well, such as "manhattan", "maximum", "canberra", "binary" or "minkowski"
+distance_matrix <- dist(df_small, method = "manhattan")
+```
+
+
+# Getting started with MDS etc. / Kimmo
+
+*(conversation with CurreChat continued - NOTE: schematic examples only, edit to use with our data sets!)*
+
+**Would you mention some good, trustworthy R packages for using these methods and please give a few examples of how to start exploring data with MDS, hierarchical clustering, and k-means (perhaps also k-medoids, if someone wants to try that, too).**
+
+Certainly! R is a rich environment for statistical analysis and offers several trustworthy packages for multivariate data analysis. Below are a few widely-used packages for MDS, hierarchical clustering, and k-means/k-medoids, along with brief examples of how to get started with each method.
+
+### MDS - Multidimensional Scaling
+
+**Package: `stats` (built into R)**
+
+The `stats` package that comes with R has a function `cmdscale()` for classical MDS.
+
+```{R}
+# Assuming you have a distance matrix 'dist_matrix'
+# Kimmo's note: instructions for creating such a matrix appear further below
+mds <- cmdscale(distance_matrix)
+plot(mds, main = "MDS Plot")
+```
+Looks decent I think, most of the variables are pretty close to each other and not much outliers. Scaling helps I think!
+
+
+### Hierarchical Clustering
+
+**Package: `stats` (built into R)**
+
+Again, the `stats` package has built-in functionality for hierarchical clustering with the `hclust()` function.
+
+```{r}
+# Assuming you have a distance matrix 'dist_matrix'
+hc <- hclust(distance_matrix, method = "ward.D2")
+plot(hc, main = "Hierarchical Clustering Dendrogram")
+
+# Cut the tree into k clusters
+subgroups <- cutree(hc, k=5)
+```
+
+
+Don't really know what to think of this :). 
+
+OBS: Almost none of the stuff in this rmd-file seemed to work with my dataset so to keep this assignment clear, I will conduct some of those on my own:
+
+```{r}
+str(df_small)
+nrow(df_small)
+ncol(df_small)
+
+```
+There might be some NA's which could cause us problems, so let's clean the data a little still.
+
+
+```{r}
+# 1) Poista rivit, joissa on NA / NaN / Inf
+df_small_clean <- df_small[ apply(df_small, 1, function(r) all(is.finite(r))), ]
+
+nrow(df_small_clean)  # katso montako riviä jäi
+
+# 2) Poista sarakkeet, joissa ei ole varianssia (sd = 0 → skaalaus tuottaa NaN)
+zero_var_cols <- sapply(df_small_clean, function(x) sd(x, na.rm = TRUE) == 0 | is.na(sd(x, na.rm = TRUE)))
+zero_var_cols
+
+df_small_clean <- df_small_clean[, !zero_var_cols, drop = FALSE]
+
+# 3) Tarkistetaan varmuudeksi vielä kerran
+anyNA(df_small_clean)
+any(!is.finite(as.matrix(df_small_clean)))
+ncol(df_small_clean)
+
+
+```
+
+```{r}
+set.seed(123)
+
+# K-means 3 klusterilla
+k3 <- kmeans(df_small_clean, centers = 3, nstart = 25)
+
+# Klusterikoot
+table(k3$cluster)
+
+# Lisätään klusterit dataan (jos haluat jatkokäyttöön)
+df_small_clean$cluster_k3 <- k3$cluster
+
+# Yksinkertainen 2D-plotti: käytetään kahta ensimmäistä muuttujaa
+plot(
+  df_small_clean[, 1], df_small_clean[, 2],
+  col = k3$cluster,
+  pch = 19,
+  xlab = names(df_small_clean)[1],
+  ylab = names(df_small_clean)[2],
+  main = "K-means (3 klusteria)"
+)
+
+# Klusterikeskiarvot (centroidit)
+k3$centers
+
+```
+
+These might not be the two best variables, age and flight distance :D hard to think that these two would correlate very much. The colours must be the cluster types. But because of the not-so-well handpicked variables, there are many outliers and the map has MUCH trouble putting these clusters in the same place. Let's choose better variables next, those which have to do with customer satisfaction.
+
+
+```{r}
+# Valitaan sarakkeet Food and drink → Cleanliness
+vars_satisfaction <- c(
+  "Food and drink",
+  "Online boarding",
+  "Seat comfort",
+  "Inflight entertainment",
+  "On-board service",
+  "Leg room service",
+  "Baggage handling",
+  "Checkin service",
+  "Inflight service",
+  "Cleanliness"
+)
+
+df_sat <- df_small[, vars_satisfaction, drop = FALSE]
+
+```
+
+
+
+
+```{r}
+str(df_sat)
+nrow(df_sat); ncol(df_sat)   # pitäisi olla 2000 × 10
+
+```
+
+```{r}
+# Poista rivit, joissa NA/NaN/Inf
+df_sat_clean <- df_sat[ apply(df_sat, 1, function(r) all(is.finite(r))), ]
+
+# Poista sarakkeet, joissa sd=0 tai NA
+zero_var_cols <- sapply(df_sat_clean, function(x) {
+  s <- sd(x, na.rm = TRUE)
+  is.na(s) || s == 0
+})
+
+df_sat_clean <- df_sat_clean[, !zero_var_cols, drop = FALSE]
+
+anyNA(df_sat_clean)
+any(!is.finite(as.matrix(df_sat_clean)))
+
+```
+
+```{r}
+set.seed(123)
+
+k3_sat <- kmeans(df_sat_clean, centers = 3, nstart = 25)
+
+table(k3_sat$cluster)
+
+```
+
+```{r}
+pca_sat <- prcomp(df_sat_clean)
+
+plot(
+  pca_sat$x[,1], pca_sat$x[,2],
+  col = k3_sat$cluster,
+  pch = 19,
+  xlab = "PC1",
+  ylab = "PC2",
+  main = "K-means (3 klusteria) asiakastyytyväisyysmuuttujilla"
+)
+
+```
+Yes, now we are talking! This is what it's meant to do. We can see clearly the three different customer segments, regarding how satisfied they were. 
+
+```{r}
+k3_sat$centers
+
+```
+
+Let's try 
+```{r}
+d_man <- dist(df_sat_clean, method = "manhattan")
+hc_sat <- hclust(d_man, method = "ward.D2")
+plot(hc_sat, labels = FALSE,
+     main = "Hierarkkinen klusterointi (Ward.D2 + Manhattan)")
+
+```
+```{r}
+cut3_sat <- cutree(hc_sat, k = 3)
+table(cut3_sat)
+
+```
+
+```{r}
+aggregate(df_sat_clean, by = list(cluster = cut3_sat), FUN = mean)
+
+```
+
+```{r}
+library(cluster)
+
+set.seed(123)
+pam3_sat <- pam(
+  x = df_sat_clean,
+  k = 3,
+  keep.data = TRUE,
+  keep.diss = FALSE
+)
+plot(pam3_sat, which.plots = 2,
+     main = "PAM (3 klusteria) — silhouette")
+
+```
+```{r}
+clusplot(
+  pam3_sat,
+  main = "PAM (3 klusteria): asiakastyytyväisyys",
+  color = TRUE,
+  shade = TRUE,
+  labels = 2,
+  lines = 0
+)
+
+```
+```{r}
+pam3_sat$medoids
+
+```
+Yes, we have once again three distinct clusters. PAM is more robust so outliers won't cause us problems? Let's try 5 clusters. 
+
+```{r}
+library(cluster)
+
+set.seed(123)
+pam3_sat <- pam(
+  x = df_sat_clean,
+  k = 5,
+  keep.data = TRUE,
+  keep.diss = FALSE
+)
+plot(pam3_sat, which.plots = 2,
+     main = "PAM (5 klusteria) — silhouette")
+clusplot(
+  pam3_sat,
+  main = "PAM (5 klusteria): asiakastyytyväisyys",
+  color = TRUE,
+  shade = TRUE,
+  labels = 2,
+  lines = 0
+)
+```
+This doesn't seem to work as well, as we can see that two of the clusters are definitely too small. Let's move on to the next exercise.
+
+
+
+
+
+# Big Five Personality Test (2018)
+
+<https://www.kaggle.com/datasets/tunguz/big-five-personality-test/data>
+
+This data was collected (March 2016 - November 2018) through an interactive
+on-line personality test. The personality test was constructed with the
+"Big-Five Factor Markers" from the IPIP:
+<https://ipip.ori.org/newBigFive5broadKey.htm>
+
+Participants were informed that their responses would be recorded and used for
+research at the beginning of the test, and asked to confirm their consent at the
+end of the test.
+
+The items were presented on one page and each was rated on a five point scale
+using radio buttons. The order on page was was EXT1, AGR1, CSN1, EST1, OPN1,
+EXT2, etc.
+
+The scale was labeled 1=Disagree, 3=Neutral, 5=Agree
+
+| Variable | Description                                                                |
+|----------------------|----------------------------------------------------------|
+| dateload | The timestamp when the survey was started.                                 |
+| country  | The country, determined by technical information (NOT ASKED AS A QUESTION) |
+| EXT1     | I am the life of the party.                                                |
+| EXT2     | I don't talk a lot.                                                        |
+| EXT3     | I feel comfortable around people.                                          |
+| EXT4     | I keep in the background.                                                  |
+| EXT5     | I start conversations.                                                     |
+| EXT6     | I have little to say.                                                      |
+| EXT7     | I talk to a lot of different people at parties.                            |
+| EXT8     | I don't like to draw attention to myself.                                  |
+| EXT9     | I don't mind being the center of attention.                                |
+| EXT10    | I am quiet around strangers.                                               |
+| EST1     | I get stressed out easily.                                                 |
+| EST2     | I am relaxed most of the time.                                             |
+| EST3     | I worry about things.                                                      |
+| EST4     | I seldom feel blue.                                                        |
+| EST5     | I am easily disturbed.                                                     |
+| EST6     | I get upset easily.                                                        |
+| EST7     | I change my mood a lot.                                                    |
+| EST8     | I have frequent mood swings.                                               |
+| EST9     | I get irritated easily.                                                    |
+| EST10    | I often feel blue.                                                         |
+| AGR1     | I feel little concern for others.                                          |
+| AGR2     | I am interested in people.                                                 |
+| AGR3     | I insult people.                                                           |
+| AGR4     | I sympathize with others' feelings.                                        |
+| AGR5     | I am not interested in other people's problems.                            |
+| AGR6     | I have a soft heart.                                                       |
+| AGR7     | I am not really interested in others.                                      |
+| AGR8     | I take time out for others.                                                |
+| AGR9     | I feel others' emotions.                                                   |
+| AGR10    | I make people feel at ease.                                                |
+| CSN1     | I am always prepared.                                                      |
+| CSN2     | I leave my belongings around.                                              |
+| CSN3     | I pay attention to details.                                                |
+| CSN4     | I make a mess of things.                                                   |
+| CSN5     | I get chores done right away.                                              |
+| CSN6     | I often forget to put things back in their proper place.                   |
+| CSN7     | I like order.                                                              |
+| CSN8     | I shirk my duties.                                                         |
+| CSN9     | I follow a schedule.                                                       |
+| CSN10    | I am exacting in my work.                                                  |
+| OPN1     | I have a rich vocabulary.                                                  |
+| OPN2     | I have difficulty understanding abstract ideas.                            |
+| OPN3     | I have a vivid imagination.                                                |
+| OPN4     | I am not interested in abstract ideas.                                     |
+| OPN5     | I have excellent ideas.                                                    |
+| OPN6     | I do not have a good imagination.                                          |
+| OPN7     | I am quick to understand things.                                           |
+| OPN8     | I use difficult words.                                                     |
+| OPN9     | I spend time reflecting on things.                                         |
+| OPN10    | I am full of ideas.                                                        |
+
+                                                                                                                                                                                  |
+```{r}
+dfB <- read_csv("BIG5.csv", 
+                  col_types = cols(
+                      dateload = col_datetime(format = "%Y-%m-%dT%H:%M:%SZ"),
+                       country = col_factor(NULL)
+                                  )
+               )
+
+glimpse(dfB)
+View(dfB)
+```
+Ok good, these are all already in the same likert-scale, so we don't need to scale them. 
+
+
+Let's reduce the dataset by choosing only the Nordic Countries. 
+
+```{r}
+library(dplyr)
+
+dfB_nordic <- dfB %>%
+  filter(country %in% c("FI", "SE", "NO", "DK", "IS"))
+
+```
+
+```{r}
+table(dfB_nordic$country)
+
+```
+```{r}
+dfB_nordic$country <- droplevels(dfB_nordic$country)
+table(dfB_nordic$country)
+```
+
+Ok good, for some reason it held onto the rest of the countries, but no we truly have only the Nordic countries here. Let's scale the variables anyway, just to be sure.
+
+
+```{r}
+bigfive_items <- c(
+  # Extraversion
+  paste0("EXT", 1:10),
+  # Emotional Stability / Neuroticism (EST)
+  paste0("EST", 1:10),
+  # Agreeableness
+  paste0("AGR", 1:10),
+  # Conscientiousness
+  paste0("CSN", 1:10),
+  # Openness
+  paste0("OPN", 1:10)
+)
+
+```
+
+```{r}
+df_scaled <- scale(dfB_nordic[, bigfive_items])
+
+```
+
+Let's count the means for all the countries.
+
+
+```{r}
+library(dplyr)
+
+country_means <- dfB_nordic %>%
+  mutate(across(all_of(bigfive_items), scale, .names = "scaled_{.col}")) %>%
+  group_by(country) %>%
+  summarise(across(starts_with("scaled_"), \(x) mean(x, na.rm = TRUE)))
+
+glimpse(country_means)
+```
+Ok, now we have means for all the countries for all these personality traits. 
+
+We'll count the euclidean distance next.
+
+
+```{r}
+dist_mat <- dist(country_means[, -1], method = "euclidean")
+
+```
+
+
+
+```{r}
+hc <- hclust(dist_mat, method = "ward.D2")
+plot(hc, main = "Hierarchical Clustering of Nordic Countries")
+
+```
+```{r}
+mds <- cmdscale(dist_mat, k = 2)
+
+plot(mds[,1], mds[,2],
+     pch = 19, xlab = "Dimension 1", ylab = "Dimension 2",
+     main = "MDS map of Nordic Countries")
+text(mds[,1], mds[,2], labels = country_means$country, pos = 3)
+
+```
+I think that Finland is totally different than all the rest of the countries. Norway, Denmark and Sweden are much closer to each other, while Iceland stands on it's own. 
+
+
+
+```{r}
+library(dplyr)
+
+nordic_codes <- c("FI", "SE", "NO", "DK", "IS")
+
+dfB_nordic <- dfB %>%
+  filter(country %in% nordic_codes)
+
+dfB_nordic$country <- droplevels(dfB_nordic$country)
+
+
+bigfive_items <- c(
+  paste0("EXT", 1:10),
+  paste0("EST", 1:10),
+  paste0("AGR", 1:10),
+  paste0("CSN", 1:10),
+  paste0("OPN", 1:10)
+)
+dfB_nordic <- dfB_nordic %>%
+  mutate(
+    across(
+      all_of(bigfive_items),
+      ~ as.numeric(scale(.x)),
+      .names = "z_{.col}"
+    )
+  )
+dfB_nordic <- dfB_nordic %>%
+  mutate(
+    EXT = rowMeans(across(EXT1:EXT10), na.rm = TRUE),
+    EST = rowMeans(across(EST1:EST10), na.rm = TRUE),
+    AGR = rowMeans(across(AGR1:AGR10), na.rm = TRUE),
+    CSN = rowMeans(across(CSN1:CSN10), na.rm = TRUE),
+    OPN = rowMeans(across(OPN1:OPN10), na.rm = TRUE)
+  )
+
+
+```
+
+Yes, good now we have sum scores for all the personality traits while still having information about each respondent's country. Let's make it more tighter. I think we can't hold onto the country-variable because we need only numerical data for clustering.
+
+
+```{r}
+library(dplyr)
+
+# Lähtödata, jossa on maat ja 5 summapiirrettä
+df_cluster <- dfB_nordic %>%
+  select(country, EXT, EST, AGR, CSN, OPN)
+
+# Poistetaan rivit, joilta puuttuu jokin näistä viidestä
+df_cluster_complete <- df_cluster %>%
+  filter(if_all(c(EXT, EST, AGR, CSN, OPN), ~ !is.na(.x)))
+
+# Skaalataan vain numeromuuttujat
+cluster_data <- df_cluster_complete %>%
+  select(EXT, EST, AGR, CSN, OPN) %>%
+  scale()
+
+```
+
+Let's create the euclidean distance first.
+
+
+```{r}
+dist_mat <- dist(cluster_data, method = "euclidean")
+
+```
+
+Then the dendrogram.
+
+
+```{r}
+hc <- hclust(dist_mat, method = "ward.D2")
+
+plot(hc,
+     labels = FALSE,            # nimilaput pois jos havaintoja paljon
+     main = "Hierarchical clustering (Ward, Euclidean)",
+     xlab = "", sub = "")
+
+```
+
+This looks weid with our 24,000 respondents but maybe we can figure out the number of clusters from here somehow.I think we can see 3-4 levels here, if we look at where the branches cross each other. 
+
+```{r}
+clusters_h4 <- cutree(hc, k = 4)
+
+# Lisätään ne takaisin dataan
+df_cluster_complete$cluster_h4 <- clusters_h4
+
+```
+
+```{r}
+table(df_cluster_complete$country, df_cluster_complete$cluster_h4)
+
+```
+
+Hmm okay! Fourth cluster is such a small one, but when I tried to change it to three, then the third one was the small one. Let's stick with four for practice.
+
+```{r}
+set.seed(123)
+
+km4 <- kmeans(cluster_data, centers = 4, nstart = 25)
+
+# Klusterit takaisin dataan
+df_cluster_complete$cluster_k4 <- km4$cluster
+
+# Taulukko maiden ja klustereiden välillä
+table(df_cluster_complete$country, df_cluster_complete$cluster_k4)
+
+```
+Ok, we have to make this dataset smaller! :D This is getting out of hand. 
+
+```{r}
+library(dplyr)
+set.seed(123)   # toistettavuus
+df_small <- df_cluster_complete %>%
+  sample_n(500)
+
+```
+
+
+
+```{r}
+# Vain summapiirteet klusterointiin, ilman country-tietoa
+cluster_data_small <- df_small %>%
+  select(EXT, EST, AGR, CSN, OPN) %>%
+  scale()   # skaalataan
+
+```
+
+```{r}
+set.seed(123)
+km3 <- kmeans(cluster_data_small, centers = 3, nstart = 25)
+df_small$cluster_kmeans <- km3$cluster
+
+```
+
+Let's try the 3 clusters and check the country distributions. 
+
+
+```{r}
+table(df_small$country, df_small$cluster_kmeans)
+
+```
+
+Quite small groups actually, maybe our dataset is a little bit too small. Well anyhow, let's go on. 
+
+```{r}
+library(cluster)
+set.seed(123)
+pam3 <- pam(cluster_data_small, k = 3)
+df_small$cluster_kmedoids <- pam3$clustering
+
+```
+
+```{r}
+dist_small <- dist(cluster_data_small)
+mds_small <- cmdscale(dist_small, k = 2)
+
+```
+
+```{r}
+plot(mds_small[,1], mds_small[,2],
+     col = df_small$cluster_kmeans,
+     pch = 19,
+     main = "MDS (colored by k-means clusters)")
+
+```
+Ok cool, three distinct clusters here. 
+
+```{r}
+plot(mds_small[,1], mds_small[,2],
+     col = df_small$cluster_kmedoids,
+     pch = 19,
+     main = "MDS (colored by k-medoids clusters)")
+
+```
+```{r}
+library(dplyr)
+library(cluster)
+library(factoextra)
+library(fmsb) 
+
+fviz_nbclust(cluster_data_small, kmeans, method = "wss") +
+  ggtitle("Elbow Method for k-means")
+
+```
+I think that four clusters would actually be the best, or five (for all the personality traits), according to this elbow!
+
+```{r}
+set.seed(123)
+gap <- clusGap(cluster_data_small, FUN = kmeans, nstart = 25, K.max = 10, B = 50)
+fviz_gap_stat(gap)
+
+
+```
+Not really sure how to read this. Let's go with the four clusters anyway.
+
+```{r}
+set.seed(123)
+km <- kmeans(cluster_data_small, centers = 4)   # aseta K esim. 3
+df_small$cluster_kmeans <- km$cluster
+
+```
+
+```{r}
+cluster_profiles <- df_small %>%
+  group_by(cluster_kmeans) %>%
+  summarise(
+    EXT = mean(EXT, na.rm = TRUE),
+    EST = mean(EST, na.rm = TRUE),
+    AGR = mean(AGR, na.rm = TRUE),
+    CSN = mean(CSN, na.rm = TRUE),
+    OPN = mean(OPN, na.rm = TRUE)
+  )
+cluster_profiles
+
+```
+I think that we could classify these from here quite easily. First cluster has quite high extroversion, lower emotional stability, high agreeableness, high conscientiousness and very high openness! These are quite social people I think. The respondents in the second cluster are not as extroverted, but have higher emotional stability, lower agreeableness and conscientiousness. These are probably harder to classify. The third cluster represents clearly the more introverted people, who are agreeable and have the highest emotional stability, while still being very open to new experiences. The fourth cluster are quite extroverted, quite stable and conscientious, but have the lowest tolerance to new experiences. Interesting. Maybe three clusters would have been enough tough, as I had a little bit trouble trying to connect these dots :D.
+
+Let's try to visualize this.
+
+```{r}
+library(dplyr)
+
+cluster_profiles <- df_small %>%
+  group_by(cluster_kmeans) %>%
+  summarise(
+    EXT = mean(EXT, na.rm = TRUE),
+    EST = mean(EST, na.rm = TRUE),
+    AGR = mean(AGR, na.rm = TRUE),
+    CSN = mean(CSN, na.rm = TRUE),
+    OPN = mean(OPN, na.rm = TRUE)
+  )
+
+cluster_profiles
+
+```
+```{r}
+# install.packages("fmsb")  # jos ei vielä asennettu
+library(fmsb)
+# Otetaan vain Big Five -muuttujat oikeassa järjestyksessä
+prof_mat <- as.data.frame(cluster_profiles[, c("EXT", "EST", "AGR", "CSN", "OPN")])
+
+# Rakennetaan max–min + klusterit
+radar_data <- rbind(
+  max = c(5, 5, 5, 5, 5),
+  min = c(0, 0, 0, 0, 0),
+  prof_mat
+)
+
+rownames(radar_data) <- c(
+  "Max",
+  "Min",
+  paste0("Cluster ", cluster_profiles$cluster_kmeans)
+)
+
+radar_data
+# Värit klustereille
+n_clust <- nrow(cluster_profiles)
+cols <- rainbow(n_clust)
+
+radarchart(
+  radar_data,
+  axistype = 1,
+  # viivavärit ja täyttö
+  pcol = cols,
+  pfcol = scales::alpha(cols, 0.4),
+  plwd = 2,
+  # akseliasetuksia
+  cglcol = "grey",
+  cglty = 1,
+  axislabcol = "grey20",
+  vlcex = 1.0,
+  title = "Big Five -profiilit (k-means-klusterit)"
+)
+
+legend(
+  "topright",
+  legend = paste0("Cluster ", cluster_profiles$cluster_kmeans),
+  col = cols,
+  pch = 15,
+  pt.cex = 1.5,
+  bty = "n",
+  title = "Klusterit"
+)
+
+```
+
+Hmm, hard to say anything about this. At least we can see that the colours (clusters) do seem to move between the traits. Maybe not the most accomplished visualization! Let's try something else.
+
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+# Lähtö: cluster_profiles (cluster_kmeans, EXT, EST, AGR, CSN, OPN)
+cluster_profiles_long <- cluster_profiles %>%
+  mutate(cluster = factor(cluster_kmeans)) %>%
+  select(cluster, EXT, EST, AGR, CSN, OPN) %>%
+  pivot_longer(cols = c(EXT, EST, AGR, CSN, OPN),
+               names_to = "trait",
+               values_to = "mean_score")
+
+ggplot(cluster_profiles_long,
+       aes(x = trait, y = mean_score,
+           group = cluster, color = cluster)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  ylim(0, 5) +
+  labs(x = "Big Five -piirre", y = "Keskimääräinen piste",
+       color = "Klusteri",
+       title = "Klusterien Big Five -profiilit") +
+  theme_minimal()
+
+```
+I think that this is simple enough and easy to read! Like a simple of an interaction model. We can see that the lines do move over each other, which means that there are not big differences in these clusters (no ones or fives, just mediocre scores around 3.00 mostly).
+
+
+```{r}
+ggplot(cluster_profiles_long,
+       aes(x = trait, y = mean_score, fill = trait)) +
+  geom_col() +
+  facet_wrap(~ cluster) +
+  ylim(0, 5) +
+  labs(x = "Big Five -piirre", y = "Keskimääräinen piste",
+       title = "Big Five -profiilit klustereittain") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+```
+
+The same story here. A very simple visualization is the most effective with our data. It's hard to make any real distinctions for the clusters, as the differences in the sum scores are quite marginal.
+
+
+Well let's continue to the final exercise of the week. 
+
+Let's end this on a high note and we'll use the "Happiness" -dataset.
+
+
+
+
+# Happiness (2023)
+
+<https://www.kaggle.com/datasets/rabinnepal/world-happiness-dataset-2005-to-2023>
+
+See also: <https://worldhappiness.report/>
+
+*GDP per Capita:* Represents a country's Gross Domestic Product (GDP) divided by its population, reflecting the average economic output per person. It serves as an indicator of a nation's wealth and standard of living. The GDP per capita is measured in USD and later log scaled for better representation.
+
+*Social Support:* Considers factors like family support, community involvement, and access to supportive relationships or simply having someone to count on in times of trouble.
+
+*Life Expectancy:* Represents the average number of years a person is expected to live at birth in a specific country or region. It's a fundamental indicator of the overall health and well-being of a population.
+
+*Freedom:* Assesses the degree of political and individual freedom within a society. It includes factors such as civil liberties, political rights, and the absence of oppressive conditions.
+
+*Generosity:* Reflects the willingness of individuals within a society to engage in charitable acts, donate money, or help others without expecting anything in return.
+
+*Corruption:* Measures the perceived levels of corruption within a country, considering factors like bribery, the integrity of public institutions, and the trustworthiness of governmental bodies.
+
+
+```{r}
+library(tidyverse)
+library(readr)
+library(dplyr)
+
+dfH <- read_csv("Happiness2023.csv")
+glimpse(dfH)
+View(dfH)
+```
+
+Let's choose the numeric variables for another dataset and scale them.
+
+```{r}
+library(dplyr)
+
+dfHappiness <- dfH   # korvaa omalla nimellä
+
+dfH_num <- dfHappiness %>%
+  select(`Happiness Score`, `GDP per Capita`, `Social Support`,
+         `Life Expectancy`, Freedom, Generosity, Corruption)
+
+```
+
+
+```{r}
+dfH_scaled <- scale(dfH_num)
+
+```
+
+
+```{r}
+distH <- dist(dfH_scaled)
+
+```
+
+
+
+```{r}
+hcH <- hclust(distH, method = "ward.D2")
+
+plot(hcH,
+     labels = dfH$Country,
+     main = "Hierarchical Clustering of Countries (Ward)",
+     cex = 0.6)
+
+```
+Very hard to read once again because we have all the countries here :D. I would assume that maybe 3-4 clusters again. Let's create the elbow plot once again, I think it was the easiest to read somehow.
+
+Let's remove the NA's because we are going to run into problems if we don't get rid of them.
+
+
+```{r}
+colSums(is.na(dfH_num))             # montako NA:ta per sarake
+sapply(dfH_num, sd, na.rm = TRUE)   # hajonnat
+
+```
+
+```{r}
+dfH_num_complete <- dfH_num %>%
+  filter(if_all(everything(), ~ !is.na(.x)))
+
+```
+
+```{r}
+dfH_complete <- dfH %>%
+  filter(if_all(c(`Happiness Score`, `GDP per Capita`, `Social Support`,
+                  `Life Expectancy`, Freedom, Generosity, Corruption),
+                ~ !is.na(.x)))
+
+```
+
+```{r}
+dfH_scaled <- scale(dfH_num_complete)
+
+```
+
+
+
+```{r}
+library(factoextra)
+
+fviz_nbclust(dfH_scaled, kmeans, method = "wss") +
+  labs(title = "Elbow Method")
+
+```
+Let's go with three clusters this time. I think the line starts to go flatter after the third cluster.
+
+```{r}
+fviz_nbclust(dfH_scaled, kmeans, method = "silhouette") +
+  labs(title = "Silhouette Method")
+
+set.seed(123)
+gap_stat <- clusGap(dfH_scaled, FUN = kmeans, K.max = 10, B = 100)
+fviz_gap_stat(gap_stat)
+
+```
+It seems that silhouette requests for two, while gap for five! Let's try the three. 
+
+
+```{r}
+set.seed(123)
+kmH <- kmeans(dfH_scaled, centers = 3, nstart = 25)
+
+dfH_complete$cluster_kmeans <- factor(kmH$cluster)
+
+```
+
+```{r}
+cluster_summary <- dfH_complete %>%
+  group_by(cluster_kmeans) %>%
+  summarise(
+    Happiness = mean(`Happiness Score`),
+    GDP = mean(`GDP per Capita`),
+    SocialSupport = mean(`Social Support`),
+    LifeExp = mean(`Life Expectancy`),
+    Freedom = mean(Freedom),
+    Generosity = mean(Generosity),
+    Corruption = mean(Corruption)
+  )
+cluster_summary
+
+```
+
+Ok, yes! I think we can analyze these. First cluster is for countries with lower resources and hence lower happiness, freedom. etc. Everything is quite low, but generosity is even lower in the third cluster interestingly.
+
+The second cluster is for the rich countries (perhaps Scandinavia, middle Europe etc). Corruption is very low and happiness high.
+
+The third cluster is for the countries in between (perhaps some South American countries). Interestingly the generosity is very low and corruption quite high. 
+
+Actually let's check for a fact that which countries go into which clusters! 
+
+
+```{r}
+cluster_long <- cluster_summary %>%
+  pivot_longer(-cluster_kmeans, names_to = "variable", values_to = "mean")
+
+ggplot(cluster_long,
+       aes(x = variable, y = mean, color = cluster_kmeans, group = cluster_kmeans)) +
+  geom_line(linewidth = 1.2) +
+  geom_point(size = 2) +
+  theme_minimal(base_size = 14) +
+  labs(title = "Country Cluster Profiles", x = "Variable", y = "Mean")
+
+```
+
+Now we actually realize that these cluster means have not been scaled, which is why life expectancy jumps tremendously. Let's scale and try again.
+
+
+```{r}
+cluster_summary_z <- cluster_summary %>%
+  mutate(across(-cluster_kmeans, ~ scale(.) |> as.numeric()))
+
+```
+
+
+```{r}
+cluster_long <- cluster_summary_z %>%
+  pivot_longer(-cluster_kmeans, names_to = "variable", values_to = "mean")
+
+ggplot(cluster_long,
+       aes(x = variable, y = mean, color = cluster_kmeans, group = cluster_kmeans)) +
+  geom_line(linewidth = 1.2) +
+  geom_point(size = 2) +
+  theme_minimal(base_size = 14) +
+  labs(title = "Country Cluster Profiles", x = "Variable", y = "Mean")
+```
+Oh yeah, I think this is better. Though corruption looks weird because it is the only "not positive variable" here. Let's finish by looking at the actual countries and which clusters they belong to.
+
+
+
+
+```{r}
+dfH_complete %>%
+  select(Country, cluster_kmeans) %>%
+  arrange(cluster_kmeans, Country)
+
+```
+```{r}
+library(ggplot2)
+library(rworldmap)
+
+world <- getMap(resolution = "low")
+
+df_map <- dfH_complete %>%
+  select(Country, cluster_kmeans)
+
+# Join the cluster info to the world map
+mapped <- joinCountryData2Map(df_map,
+                               joinCode = "NAME",
+                               nameJoinColumn = "Country",
+                               verbose = FALSE)
+
+mapCountryData(mapped,
+               nameColumnToPlot = "cluster_kmeans",
+               catMethod = "categorical",
+               mapTitle = "Country Clusters",
+               colourPalette = "rainbow")
+
+```
+I think this is perfect. Perfect way to finish this week's assignment! I wonder what the white countries are, perhaps no data from them (I guess so, as no Cuba in the dataset)? Interestingly USA is in the third cluster for some reason, though their GDP is huge. Actually I think some of the white countries are due to different spelling in the dataset (for instance Turkey is Turkiye). Ok, good, time to wrap it up. 
