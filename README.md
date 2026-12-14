@@ -1,4 +1,4 @@
-Statistical Analysis
+Statistical Analyses and Programming Work
 
 This repository contains a collection of statistical analysis projects and coursework, mainly conducted using R and RStudio. The projects cover a range of statistical methods, from traditional regression analysis to multivariate methods, factor analysis, structural equation modelling and missing data techniques.
 
