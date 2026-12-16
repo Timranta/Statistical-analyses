@@ -14,7 +14,7 @@ Projects focusing on Exploratory and Confirmatory Factor Analysis (EFA and CFA),
 
 3. Perinteisiä Tilastollisia Analyysejä
 
-Suomenkielisiä harjoitustöitä eksploratiivisesta faktorianalyysistä, lineaarisesta ja logistisesta regressioanalyysistä sekä tutkimusartikkelin menetelmällisestä tulkinnasta. Analyyseissä käytetään European Social Survey (ESS) -tutkimuksen Suomen aineistoa.
+Assignments in Finnish covering exploratory factor analysis, linear and logistic regression analysis, and the methodological interpretation of a research article. The analyses use the Finnish dataset from the European Social Survey (ESS).
 
 4. Practicing with Missing Data & Data Wrangling
 
